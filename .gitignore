@@ -11,6 +11,10 @@
 **/test-results/
 **/playwright-report/
 
+# Foundry
+/contracts/out/
+/contracts/cache/
+
 # production
 /build
 
@@ -21,10 +25,38 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files
-.env*
+.env
+.env.*
+!.env.example
 
 # vercel
 .vercel
+
+# keys and keystores
+*.pem
+*.key
+keystore
+keystore.*
+*keystore*
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.p7b
+*.p7c
+
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+
+# OS files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
 
 # typescript
 *.tsbuildinfo
