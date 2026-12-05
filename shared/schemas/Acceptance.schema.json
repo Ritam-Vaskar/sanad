@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Acceptance",
+  "title": "Acceptance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mandateId", "offerHash", "expiry", "nonce"],
+  "properties": {
+    "mandateId": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "offerHash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "expiry": { "type": "string", "pattern": "^[0-9]+$" },
+    "nonce": { "type": "string", "pattern": "^[0-9]+$" }
+  }
+}

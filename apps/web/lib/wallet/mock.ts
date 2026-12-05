@@ -4,14 +4,7 @@
  */
 
 import type { WalletProvider, WalletIdentity, WalletCredential, SignKind } from './types'
-import {
-  createWalletVault,
-  unlockWalletVault,
-  lockWalletSession,
-  signWalletMessage,
-  mandateSigningMessage,
-  offerAcceptanceMessage,
-} from '@/lib/crypto/wallet'
+import { createWalletVault, unlockWalletVault, lockWalletSession, signWalletMessage, mandateSigningMessage } from '@/lib/crypto/wallet'
 import { useDemoStore } from '@/lib/store/demo-store'
 
 export class MockWalletProvider implements WalletProvider {
@@ -44,6 +37,11 @@ export class MockWalletProvider implements WalletProvider {
     }
   }
 
+  getEncryptedBackup(): { ownerId: string | null; vault: import('@/types').WalletVault } | null {
+    const { walletVault, walletOwnerId } = useDemoStore.getState()
+    return walletVault ? { ownerId: walletOwnerId, vault: walletVault } : null
+  }
+
   async listCredentials(borrowerId: string): Promise<WalletCredential[]> {
     const { credentials } = useDemoStore.getState()
     return credentials
@@ -51,11 +49,13 @@ export class MockWalletProvider implements WalletProvider {
       .map(
         (c): WalletCredential => ({
           id: c.id,
+          subjectId: c.subjectId,
           type: c.type,
           issuerId: c.issuerId,
           status: c.status,
           issuedAt: c.issuedAt,
           validUntil: c.validUntil,
+          statusListIndex: c.statusListIndex,
           claims: c.claims,
         }),
       )
@@ -91,10 +91,7 @@ export class MockWalletProvider implements WalletProvider {
     const message =
       kind === 'Mandate'
         ? mandateSigningMessage(payload as Parameters<typeof mandateSigningMessage>[0])
-        : offerAcceptanceMessage(
-            (payload as { runId: string }).runId,
-            payload as Parameters<typeof offerAcceptanceMessage>[1],
-          )
+        : JSON.stringify(payload)
     return signWalletMessage(message)
   }
 }

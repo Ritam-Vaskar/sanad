@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { Bell, Blocks, Building2, ChevronRight, Compass, FlaskConical, Landmark, LayoutDashboard, ShieldCheck, WalletCards } from 'lucide-react'
 import { useDemoStore } from '@/lib/store/demo-store'
+import { toast } from 'sonner'
 import { getMessages, translatePortalPhrase } from '@/lib/i18n'
 import { startChainFeed } from '@/lib/sim/chainFeed'
 import { DemoPanel } from './demo-panel'
@@ -148,7 +149,7 @@ export function PortalShell({ path, children }: { path: string; children: ReactN
   const language = useDemoStore((state) => state.language)
   const liveFeed = useDemoStore((state) => state.liveFeed)
   const Icon = icons[kind]
-  useEffect(() => { if (!liveFeed) return; return startChainFeed() }, [liveFeed])
+  useEffect(() => { if (!liveFeed) return; return startChainFeed((error) => toast.error(error.message)) }, [liveFeed])
   if (kind === 'borrower') return <BorrowerFrame>{children}</BorrowerFrame>
   const items = navigationFor(path, kind).map((item) => ({ ...item, label: translatePortalPhrase(language, item.label) }))
   const fullBleed = kind === 'explorer' || kind === 'lab' || kind === 'design'

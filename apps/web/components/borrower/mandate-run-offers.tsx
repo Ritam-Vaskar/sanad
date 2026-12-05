@@ -1,18 +1,20 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Check, CheckCircle2, Circle, Download, Pause, Play, StopCircle, Table2, WalletCards } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Borrower, Lender, Offer, RunStep } from '@/types'
-import { acceptOffer as acceptOfferApi, addMockReceipt, revokeMandate as revokeMandateApi, startRun } from '@/lib/api'
+import type { ActivityEntry, Borrower, Lender, Mandate, Offer, RunStep } from '@/types'
+import { acceptOffer as acceptOfferApi, getActivity, getMandates, getOffers, getRunEvents, isApiGroupLive, recordRunEvent, revokeMandate as revokeMandateApi, setRunStatus as setRunStatusApi, startRun, subscribeRun } from '@/lib/api'
 import { downloadJsonFile } from '@/lib/download'
 import { buildAmortizationSchedule } from '@/lib/emi'
 import { formatDate, formatINR } from '@/lib/format'
-import { useDemoStore } from '@/lib/store/demo-store'
 import { useRunEvents } from '@/lib/runs'
 import { useWallet } from '@/lib/wallet'
+import { asMockAddress, buildAcceptanceTypedData, getProtocolDomain, mockBytes32 } from '@/lib/protocol'
+import { isProtocolRule, protocolRuleMessages } from '@/lib/protocol/rules'
 import { ConfirmDialog } from '@/components/shared/overlays'
 import { StatusBadge } from '@/components/shared/primitives'
 import { Badge } from '@/components/ui/badge'
@@ -23,16 +25,15 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PermissionSlip } from './assistant'
-import { BorrowerEmpty, BorrowerTxChip, SectionHeading, ValueChip } from './borrower-ui'
+import { BorrowerEmpty, BorrowerError, BorrowerSkeleton, BorrowerTxChip, SectionHeading, ValueChip } from './borrower-ui'
 import { t, type BorrowerLanguage } from './copy'
 
 const emptyRunEvents: RunStep[] = []
 
-type MandateDetailProps = { mandateId: string; borrower: Borrower; lenders: Lender[]; language: BorrowerLanguage }
+type MandateDetailProps = { mandateId: string; borrower: Borrower; lenders: Lender[]; mandates: Mandate[]; activity: ActivityEntry[]; language: BorrowerLanguage }
 
-export function MandateDetail({ mandateId, borrower, lenders, language }: MandateDetailProps) {
-  const mandate = useDemoStore((state) => state.mandates.find((item) => item.id === mandateId))
-  const activity = useDemoStore((state) => state.activity)
+export function MandateDetail({ mandateId, borrower, lenders, mandates, activity, language }: MandateDetailProps) {
+  const mandate = mandates.find((item) => item.id === mandateId)
   const [now, setNow] = useState(0)
   useEffect(() => {
     const update = () => setNow(Date.now())
@@ -47,48 +48,55 @@ export function MandateDetail({ mandateId, borrower, lenders, language }: Mandat
   return <div className="grid gap-4"><SectionHeading eyebrow="Your permissions" title="Permission details" description="A plain-language record of what your agent may do." action={<Button nativeButton={false} role="link" render={<Link href="/borrower/activity" aria-label="Back to activity" />} size="icon-sm" variant="ghost"><ArrowLeft /></Button>} /><Card><CardHeader className="flex-row items-start justify-between gap-2"><div><CardTitle className="text-sm">Loan search permission</CardTitle><p className="mt-1 text-[10px] text-muted-foreground">For {borrower.name}</p></div><StatusBadge status={mandate.status} label={mandate.status === 'active' ? 'Active' : mandate.status} /></CardHeader><CardContent className="grid gap-3"><div className="grid grid-cols-2 gap-2"><div className="rounded-xl border border-border bg-background/60 p-3"><p className="text-[9px] uppercase tracking-wider text-muted-foreground">Loan up to</p><p className="mt-1 text-sm font-semibold">{formatINR(mandate.maxAmount)}</p></div><div className="rounded-xl border border-border bg-background/60 p-3"><p className="text-[9px] uppercase tracking-wider text-muted-foreground">EMI up to</p><p className="mt-1 text-sm font-semibold">{formatINR(mandate.maxEmi)}</p></div></div><div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Expires</span><span>{formatDate(mandate.expiresAt, 'd MMM yyyy, HH:mm')}</span></div><div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Time left</span><span className={expiry === 0 ? 'text-warning' : 'text-foreground'}>{expiry === 0 ? 'Expired' : `${expiry} hours`}</span></div><div><p className="mb-2 text-[10px] font-semibold">Approved lenders</p><div className="flex flex-wrap gap-1.5">{mandate.allowedLenders.map((id) => <ValueChip key={id} tone="violet">{lenders.find((item) => item.id === id)?.name ?? id}</ValueChip>)}</div></div></CardContent></Card><PermissionSlip draft={draft} lenders={lenders.filter((item) => mandate.allowedLenders.includes(item.id))} language={language} /><Card><CardHeader><CardTitle className="text-sm">Activity under this permission</CardTitle></CardHeader><CardContent className="grid gap-2">{relatedActivity.length === 0 ? <BorrowerEmpty title="No activity yet" description="Your agent has not used this permission." /> : relatedActivity.map((entry) => <div key={entry.id} className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-3"><div><p className="text-xs font-medium">{entry.description ?? entry.type?.replaceAll('_', ' ') ?? 'Permission activity'}</p><p className="mt-1 text-[10px] text-muted-foreground">{formatDate(entry.timestamp, 'd MMM, HH:mm')}</p></div>{entry.txHash && <BorrowerTxChip value={entry.txHash} block={entry.block} />}</div>)}</CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Recorded permission</CardTitle><p className="text-[10px] text-muted-foreground">The public record contains no personal proof data.</p></CardHeader><CardContent><BorrowerTxChip value={mandate.txHash} /></CardContent></Card>{mandate.status === 'active' && <ConfirmDialog title="Revoke this permission?" description="Stops your agent from doing anything new. Lenders keep what they already received." confirmLabel="Revoke permission" trigger={<Button variant="destructive" className="w-full">{t(language, 'Revoke permission')}</Button>} onConfirm={() => { void revokeMandateApi(mandate.id).then(() => toast.success('Permission revoked.')) }} />}</div>
 }
 
-export function RunScreen({ runId, lenders, language }: { runId: string; lenders: Lender[]; language: BorrowerLanguage }) {
+export function RunScreen({ runId, lenders, mandates, language }: { runId: string; lenders: Lender[]; mandates: Mandate[]; language: BorrowerLanguage }) {
   const router = useRouter()
   const runEvents_source = useRunEvents()
-  const run = useDemoStore((state) => state.runs.find((item) => item.id === runId))
-  const allRunEvents = useDemoStore((state) => state.runEvents)
-  const runEvents = allRunEvents[runId] ?? emptyRunEvents
-  const runStatus = useDemoStore((state) => state.runs.find((item) => item.id === runId)?.status ?? 'missing')
-  const mandate = useDemoStore((state) => state.mandates.find((item) => item.id === run?.mandateId))
+  const runQuery = useQuery({ queryKey: ['borrower-run', runId], queryFn: () => subscribeRun(runId) })
+  const run = runQuery.data ?? null
+  const [runEvents, setRunEvents] = useState<RunStep[]>(emptyRunEvents)
+  const [runStatusState, setRunStatusState] = useState<{ runId: string; status: string } | null>(null)
+  const runStatus = runStatusState?.runId === runId ? runStatusState.status : run?.status ?? 'loading'
+  const setRunStatusLocal = useCallback((status: string) => setRunStatusState({ runId, status }), [runId])
   const cancelSimulation = useRef<(() => void) | null>(null)
+  const seenEvents = useRef(new Set<string>())
   const [busy, setBusy] = useState(false)
+  const mandate = mandates.find((item) => item.id === run?.mandateId)
   const activeLenders = lenders.filter((item) => item.status === 'active' && mandate?.allowedLenders.includes(item.id))
-  const appendRunEvent = useDemoStore((state) => state.appendRunEvent)
-  const setRunStatus = useDemoStore((state) => state.setRunStatus)
 
   useEffect(() => {
-    const initial = useDemoStore.getState()
-    const currentRun = initial.runs.find((item) => item.id === runId)
-    const existingEvents = initial.runEvents[runId] ?? []
-    if (!currentRun) return
-    if (runStatus === 'ready_for_decision' && existingEvents.length === 0) {
-      initial.setRunStatus(runId, 'running')
-      return
+    if (!run) return
+    let active = true
+    const storedEvents = isApiGroupLive('runs') ? Promise.resolve<RunStep[]>([]) : getRunEvents(runId)
+    void storedEvents.then((events) => {
+      if (!active) return
+      seenEvents.current = new Set(events.map((event) => `${event.title}:${event.type}:${event.lenderId ?? ''}`))
+      setRunEvents(events)
+    }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not load the run timeline.'))
+    if (!['running', 'rejected', 'ready_for_decision'].includes(run.status)) return () => { active = false }
+    if (run.status === 'ready_for_decision') {
+      void setRunStatusApi(runId, 'running').then(() => setRunStatusLocal('running')).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not resume the run.'))
     }
-    if (!['running', 'rejected', 'ready_for_decision'].includes(runStatus) || (runStatus === 'ready_for_decision' && existingEvents.length > 0)) return
-    if (existingEvents.length > 0 && runStatus !== 'running' && runStatus !== 'rejected') return
     const cancel = runEvents_source.subscribe(runId, (step) => {
-      const current = useDemoStore.getState()
-      const alreadySeen = (current.runEvents[runId] ?? []).some((event) => event.title === step.title && event.type === step.type && event.lenderId === step.lenderId)
-      if (!alreadySeen) current.appendRunEvent(runId, step as RunStep)
-      const activeMandate = current.mandates.find((item) => item.id === currentRun.mandateId)
-      if (!alreadySeen && step.type === 'proof' && step.lenderId && activeMandate) {
-        const categories = (step.claims ?? []).map((claim) => claim.toLowerCase().includes('kyc') ? 'kycStatus' : claim.toLowerCase().includes('income') ? 'incomeThreshold' : claim.toLowerCase().includes('cashflow') ? 'cashflowStability' : 'ageOver21')
-        void addMockReceipt({ mandateId: activeMandate.id, lenderId: step.lenderId, categories, requestId: `req-${runId}-${step.lenderId}` }).catch((error: unknown) => {
-          const currentMandate = useDemoStore.getState().mandates.find((item) => item.id === activeMandate.id)
-          if (currentMandate?.status === 'active') toast.error(error instanceof Error ? error.message : 'Could not record the disclosure receipt.')
-        })
-      }
-    }, () => useDemoStore.getState().setRunStatus(runId, currentRun.rejection ? 'rejected' : 'ready_for_decision'))
+      const runStep: RunStep = { ...step, detail: step.detail ?? step.title }
+      const eventKey = `${runStep.title}:${runStep.type}:${runStep.lenderId ?? ''}`
+      if (seenEvents.current.has(eventKey)) return
+      seenEvents.current.add(eventKey)
+      setRunEvents((current) => [...current, runStep])
+      if (!isApiGroupLive('runs')) void recordRunEvent(runId, runStep).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not save the run event.'))
+    }, () => {
+      const completedStatus = run.rejection ? 'rejected' : 'ready_for_decision'
+      setRunStatusLocal(completedStatus)
+      void setRunStatusApi(runId, completedStatus).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not update the run status.'))
+    }, (error) => {
+      setRunStatusLocal('error')
+      toast.error(error.message)
+    })
     cancelSimulation.current = cancel
-    return () => { cancel(); cancelSimulation.current = null }
-  }, [runId, runStatus, runEvents_source])
+    return () => { active = false; cancel(); cancelSimulation.current = null }
+  }, [runId, run, runEvents_source, setRunStatusLocal])
 
+  if (runQuery.isLoading) return <BorrowerSkeleton rows={5} />
+  if (runQuery.isError) return <BorrowerError retry={() => { void runQuery.refetch() }} message={runQuery.error instanceof Error ? runQuery.error.message : undefined} />
   if (!run) return <BorrowerEmpty title="Agent run not found" description="Create a permission with the assistant to begin a loan search." action={<Button nativeButton={false} role="link" render={<Link href="/borrower/assistant" />} size="sm">Open assistant</Button>} />
   const hasFinished = ['ready_for_decision', 'rejected', 'stopped', 'accepted'].includes(runStatus)
 
@@ -98,10 +106,15 @@ export function RunScreen({ runId, lenders, language }: { runId: string; lenders
     cancelSimulation.current?.()
     cancelSimulation.current = null
     const blocked: RunStep = { offsetSeconds: 0, type: 'blocked', title: 'Blocked: permission revoked', detail: 'The agent stopped. Starting again needs a new permission.', decision: 'deny', pepRule: 'mandate_revoked' }
-    const latestEvents = useDemoStore.getState().runEvents[runId] ?? []
-    if (!latestEvents.some((event) => event.title === blocked.title)) appendRunEvent(runId, blocked)
-    setRunStatus(runId, 'stopped')
     try {
+      const eventKey = `${blocked.title}:${blocked.type}:`
+      if (!seenEvents.current.has(eventKey)) {
+        seenEvents.current.add(eventKey)
+        setRunEvents((current) => [...current, blocked])
+        if (!isApiGroupLive('runs')) await recordRunEvent(runId, blocked)
+      }
+      await setRunStatusApi(runId, 'stopped')
+      setRunStatusLocal('stopped')
       if (mandate?.status === 'active') await revokeMandateApi(mandate.id)
       toast.success('The agent has stopped. A new permission is needed to continue.')
     } catch (error) {
@@ -124,12 +137,12 @@ export function RunScreen({ runId, lenders, language }: { runId: string; lenders
     }
   }
 
-  return <div className="grid gap-4 pb-16"><div className="sticky top-0 z-10 -mx-4 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur"><div className="min-w-0"><p className="text-[9px] uppercase tracking-wider text-muted-foreground">Live loan search</p><p className="truncate text-xs font-semibold">{formatINR(mandate?.maxAmount ?? 50000)} · EMI {formatINR(mandate?.maxEmi ?? 3000)}</p></div><ConfirmDialog title="Stop this agent?" description="Stopping blocks any new proof sharing. Continuing later needs a new permission." confirmLabel="Stop agent" trigger={<Button size="xs" variant="destructive" disabled={['stopped', 'accepted', 'rejected', 'ready_for_decision'].includes(runStatus)}><StopCircle data-icon="inline-start" />{runStatus === 'stopped' ? 'Agent stopped' : t(language, 'Stop agent')}</Button>} onConfirm={() => { void stopAgent() }} /></div><SectionHeading eyebrow="Agent activity" title="Your loan search" description="Watch each permission check and proof share as it happens." /><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle className="text-sm">Live timeline</CardTitle><p className="mt-1 text-[10px] text-muted-foreground">Simulation speed follows the Demo Panel.</p></div><StatusBadge status={runStatus} label={runStatus === 'running' ? 'Live' : runStatus === 'ready_for_decision' ? 'Complete' : runStatus} /></CardHeader><CardContent className="grid gap-0">{runEvents.length === 0 && runStatus !== 'running' ? <div className="grid gap-3 py-2"><BorrowerEmpty title="No events yet" description="Start the agent to see its checks and lender requests." /><Button onClick={startAgain} disabled={!mandate || mandate.status !== 'active' || busy}><Play data-icon="inline-start" />Start agent</Button></div> : <ol className="grid gap-0">{runEvents.map((step, index) => <li key={`${step.title}-${index}`} className="relative flex gap-3 pb-4 last:pb-0"><span className={`relative z-10 mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border ${step.decision === 'deny' ? 'border-danger/30 bg-danger/10 text-danger' : 'border-primary/25 bg-surface text-primary'}`}>{step.decision === 'deny' ? <AlertTriangle /> : step.type === 'offer' ? <WalletCards /> : <CheckCircle2 />}</span>{index < runEvents.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-[13px] top-8 w-px bg-border" />}<div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-1"><p className="text-xs font-medium">{run.borrowerId === 'imran-sheikh' && step.type === 'rejected' ? 'Identity proof expired' : run.borrowerId === 'priya-nair' && step.type === 'rejected' ? 'Eligibility check stopped' : step.title}</p>{step.decision && <Badge variant="outline" className={`rounded-full text-[9px] ${step.decision === 'deny' ? 'border-danger/25 bg-danger/10 text-danger' : 'border-success/25 bg-success/10 text-success'}`}>{step.type === 'claims' ? 'Allowed: only permitted proofs' : step.type === 'permission' ? 'Allowed: lender in your list' : step.decision === 'deny' ? 'Blocked' : 'Allowed'}</Badge>}</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">{run.borrowerId === 'imran-sheikh' && step.type === 'rejected' ? 'Your identity proof expired. Renew it before starting another loan search.' : run.borrowerId === 'priya-nair' && step.type === 'rejected' ? 'A verified income proof is not available yet. The issuer requires verified income of at least ₹25,000.' : step.detail}</p>{step.pepRule && <span className="mt-1 inline-flex rounded-full border border-primary/20 bg-primary/[0.05] px-2 py-0.5 font-mono text-[8px] text-primary">Rule checked</span>}{step.claims && <div className="mt-2 flex flex-wrap gap-1">{step.claims.map((claim) => <ValueChip key={claim} tone="success">{claim}</ValueChip>)}</div>}</div></li>)}</ol>}</CardContent></Card>{run.rejection && <Card className="border-warning/25 bg-warning/[0.04]"><CardHeader><CardTitle className="flex items-center gap-2 text-sm"><AlertTriangle className="text-warning" />A lender could not proceed</CardTitle></CardHeader><CardContent className="grid gap-2"><p className="text-xs leading-5">{run.borrowerId === 'priya-nair' ? 'Verified income proof is not available yet.' : run.borrowerId === 'imran-sheikh' ? 'Identity proof expired.' : run.rejection.reason}</p><p className="text-[10px] leading-5 text-muted-foreground">{run.borrowerId === 'priya-nair' ? 'A verified income proof is not available yet. You can request one after the issuer threshold is met.' : run.borrowerId === 'imran-sheikh' ? 'Renew your identity proof before you make another loan request.' : 'No proof was shared because a required verification check failed. Raw statements and employer details remain private.'}</p></CardContent></Card>}<div><div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold">Lender progress</h2><span className="text-[9px] text-muted-foreground">Only verified lenders</span></div><div className="grid gap-3">{activeLenders.map((lender) => <LenderProgress key={lender.id} lender={lender} events={runEvents.filter((item) => item.lenderId === lender.id)} rejectionReason={run.rejection?.reason} />)}</div>{activeLenders.length === 0 && <BorrowerEmpty title="No verified lenders" description="There are no lenders in your permission." />}</div>{hasFinished && <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background/95 p-3 backdrop-blur"><Button nativeButton={false} role="link" render={<Link href={`/borrower/offers/${runId}`} />} className="w-full">{t(language, 'See offers')}<ArrowRight data-icon="inline-end" /></Button></div>}</div>
+  return <div className="grid gap-4 pb-16"><div className="sticky top-0 z-10 -mx-4 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur"><div className="min-w-0"><p className="text-[9px] uppercase tracking-wider text-muted-foreground">Live loan search</p><p className="truncate text-xs font-semibold">{formatINR(mandate?.maxAmount ?? 50000)} · EMI {formatINR(mandate?.maxEmi ?? 3000)}</p></div><ConfirmDialog title="Stop this agent?" description="Stopping blocks any new proof sharing. Continuing later needs a new permission." confirmLabel="Stop agent" trigger={<Button size="xs" variant="destructive" disabled={['stopped', 'accepted', 'rejected', 'ready_for_decision'].includes(runStatus)}><StopCircle data-icon="inline-start" />{runStatus === 'stopped' ? 'Agent stopped' : t(language, 'Stop agent')}</Button>} onConfirm={() => { void stopAgent() }} /></div><SectionHeading eyebrow="Agent activity" title="Your loan search" description="Watch each permission check and proof share as it happens." /><Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle className="text-sm">Live timeline</CardTitle><p className="mt-1 text-[10px] text-muted-foreground">Simulation speed follows the Demo Panel.</p></div><StatusBadge status={runStatus} label={runStatus === 'running' ? 'Live' : runStatus === 'ready_for_decision' ? 'Complete' : runStatus} /></CardHeader><CardContent className="grid gap-0">{runEvents.length === 0 && runStatus !== 'running' ? <div className="grid gap-3 py-2"><BorrowerEmpty title="No events yet" description="Start the agent to see its checks and lender requests." /><Button onClick={startAgain} disabled={!mandate || mandate.status !== 'active' || busy}><Play data-icon="inline-start" />Start agent</Button></div> : <ol className="grid gap-0">{runEvents.map((step, index) => <li key={`${step.title}-${index}`} className="relative flex gap-3 pb-4 last:pb-0"><span className={`relative z-10 mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border ${step.decision === 'deny' ? 'border-danger/30 bg-danger/10 text-danger' : 'border-primary/25 bg-surface text-primary'}`}>{step.decision === 'deny' ? <AlertTriangle /> : step.type === 'offer' ? <WalletCards /> : <CheckCircle2 />}</span>{index < runEvents.length - 1 && <span aria-hidden="true" className="absolute bottom-0 left-[13px] top-8 w-px bg-border" />}<div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-1"><p className="text-xs font-medium">{run.borrowerId === 'imran-sheikh' && step.type === 'rejected' ? 'Identity proof expired' : run.borrowerId === 'priya-nair' && step.type === 'rejected' ? 'Eligibility check stopped' : step.title}</p>{step.decision && <Badge variant="outline" className={`rounded-full text-[9px] ${step.decision === 'deny' ? 'border-danger/25 bg-danger/10 text-danger' : 'border-success/25 bg-success/10 text-success'}`}>  {step.pepRule === 'disclosure_subset_of_mandate' ? 'Allowed: only permitted proofs' : step.pepRule === 'lender_in_mandate' ? 'Allowed: lender in your list' : step.decision === 'deny' ? 'Blocked' : 'Allowed'}</Badge>}</div><p className="mt-1 text-[10px] leading-4 text-muted-foreground">{run.borrowerId === 'imran-sheikh' && step.type === 'rejected' ? 'Your identity proof expired. Renew it before starting another loan search.' : run.borrowerId === 'priya-nair' && step.type === 'rejected' ? 'A verified income proof is not available yet. The issuer requires verified income of at least ₹25,000.' : step.detail}</p>{step.pepRule &&     <span className="mt-1 inline-flex rounded-full border border-primary/20 bg-primary/[0.05] px-2 py-0.5 text-[8px] text-primary">{isProtocolRule(step.pepRule) ? protocolRuleMessages[step.pepRule] : step.pepRule}</span>}{step.claims && <div className="mt-2 flex flex-wrap gap-1">{step.claims.map((claim) => <ValueChip key={claim} tone="success">{claim}</ValueChip>)}</div>}</div></li>)}</ol>}</CardContent></Card>{run.rejection && <Card className="border-warning/25 bg-warning/[0.04]"><CardHeader><CardTitle className="flex items-center gap-2 text-sm"><AlertTriangle className="text-warning" />A lender could not proceed</CardTitle></CardHeader><CardContent className="grid gap-2"><p className="text-xs leading-5">{run.borrowerId === 'priya-nair' ? 'Verified income proof is not available yet.' : run.borrowerId === 'imran-sheikh' ? 'Identity proof expired.' : run.rejection.reason}</p><p className="text-[10px] leading-5 text-muted-foreground">{run.borrowerId === 'priya-nair' ? 'A verified income proof is not available yet. You can request one after the issuer threshold is met.' : run.borrowerId === 'imran-sheikh' ? 'Renew your identity proof before you make another loan request.' : 'No proof was shared because a required verification check failed. Raw statements and employer details remain private.'}</p></CardContent></Card>}<div><div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold">Lender progress</h2><span className="text-[9px] text-muted-foreground">Only verified lenders</span></div><div className="grid gap-3">{activeLenders.map((lender) => <LenderProgress key={lender.id} lender={lender} events={runEvents.filter((item) => item.lenderId === lender.id)} rejectionReason={run.rejection?.reason} />)}</div>{activeLenders.length === 0 && <BorrowerEmpty title="No verified lenders" description="There are no lenders in your permission." />}</div>{hasFinished && <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background/95 p-3 backdrop-blur"><Button nativeButton={false} role="link" render={<Link href={`/borrower/offers/${runId}`} />} className="w-full">{t(language, 'See offers')}<ArrowRight data-icon="inline-end" /></Button></div>}</div>
 }
 
 function LenderProgress({ lender, events, rejectionReason }: { lender: Lender; events: RunStep[]; rejectionReason?: string }) {
   const isRejected = Boolean(rejectionReason)
-  const statuses = [events.some((item) => item.type === 'request') || isRejected, events.some((item) => item.type === 'proof'), events.some((item) => item.type === 'verified'), events.some((item) => item.type === 'offer')]
+  const statuses = [events.some((item) => item.type === 'request') || isRejected, events.some((item) => item.type === 'proof'), events.some((item) => item.type === 'verify'), events.some((item) => item.type === 'offer')]
   const shared = events.find((item) => item.type === 'proof')?.claims ?? []
   const labels = ['Requested', 'Proof shared', 'Verified', 'Offer received']
   return <Card><CardHeader className="flex-row items-center justify-between gap-2 pb-2"><div className="min-w-0"><CardTitle className="truncate text-xs">{lender.name}</CardTitle><p className="mt-1 text-[9px] text-muted-foreground">{lender.summary}</p></div><ValueChip tone={isRejected ? 'danger' : 'success'}>{isRejected ? <AlertTriangle /> : <BadgeCheck />}{isRejected ? 'Rejected' : 'Verified'}</ValueChip></CardHeader><CardContent className="grid gap-3"><ol className="grid grid-cols-4 gap-1">{labels.map((label, index) => <li key={label} className="grid justify-items-center gap-1 text-center"><span className={`grid size-6 place-items-center rounded-full ${statuses[index] ? 'bg-success/15 text-success' : 'border border-border text-muted-foreground'}`}>{statuses[index] ? <Check /> : <Circle />}</span><span className={`text-[8px] ${statuses[index] ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</span></li>)}</ol>{rejectionReason ? <p role="status" className="text-[9px] leading-4 text-danger">{rejectionReason}</p> : shared.length > 0 ? <div><p className="mb-1 text-[9px] text-muted-foreground">Exactly shared</p><div className="flex flex-wrap gap-1">{shared.map((proof) => <ValueChip key={proof} tone="success">{proof}</ValueChip>)}</div></div> : <p className="text-[9px] text-muted-foreground">No proofs have been shared yet.</p>}</CardContent></Card>
@@ -137,16 +150,17 @@ function LenderProgress({ lender, events, rejectionReason }: { lender: Lender; e
 
 type OfferSheetState = 'schedule' | 'accept' | null
 
-export function OffersScreen({ runId, lenders, language }: { runId: string; lenders: Lender[]; language: BorrowerLanguage }) {
+export function OffersScreen({ runId, borrowerId, lenders, language }: { runId: string; borrowerId: string; lenders: Lender[]; language: BorrowerLanguage }) {
   const router = useRouter()
   const wallet = useWallet()
-  const run = useDemoStore((state) => state.runs.find((item) => item.id === runId))
-  const allOffers = useDemoStore((state) => state.offers)
-  const activity = useDemoStore((state) => state.activity)
-  const walletVault = useDemoStore((state) => state.walletVault)
-  const offers = allOffers.filter((offer) => offer.runId === runId).sort((a, b) => a.totalCost - b.totalCost)
+  const query = useQuery({ queryKey: ['borrower-offers', runId, borrowerId], queryFn: async () => {
+    const [run, offers, activity, mandates] = await Promise.all([subscribeRun(runId), getOffers(runId), getActivity(borrowerId), getMandates(borrowerId)])
+    return { run, offers, activity, mandates }
+  } })
+  const run = query.data?.run ?? null
+  const offers = [...(query.data?.offers ?? [])].sort((a, b) => a.totalCost - b.totalCost)
   const accepted = offers.find((offer) => offer.outcome === 'accepted') ?? null
-  const acceptedTxHash = activity.find((item) => item.type === 'offer_accepted' && item.requestId === `req-${runId}-${accepted?.lenderId}`)?.txHash ?? ''
+  const acceptedTxHash = query.data?.activity.find((item) => item.type === 'offer_accepted' && item.requestId === `req-${runId}-${accepted?.lenderId}`)?.txHash ?? ''
   const [sheet, setSheet] = useState<OfferSheetState>(null)
   const [selected, setSelected] = useState<Offer | null>(null)
   const [understood, setUnderstood] = useState(false)
@@ -156,20 +170,21 @@ export function OffersScreen({ runId, lenders, language }: { runId: string; lend
   const schedule = selected ? buildAmortizationSchedule(selected.principal, selected.rate, selected.tenure) : []
 
   async function signAcceptance() {
-    if (!selected || !run || !walletVault || !understood || passphrase.trim().length < 6 || signing) return
+    if (!selected || !run || !understood || passphrase.trim().length < 6 || signing) return
     setSigning(true)
     try {
       await wallet.unlock(passphrase)
-      const signature = await wallet.signTypedData('Acceptance', {
-        runId,
-        id: selected.id,
-        lenderId: selected.lenderId,
-        principal: selected.principal,
-        rate: selected.rate,
-        tenure: selected.tenure,
-        totalCost: selected.totalCost,
+      const identity = wallet.getIdentity()
+      const mandate = query.data?.mandates.find((item) => item.id === run.mandateId)
+      if (!identity || !mandate) throw new Error('The active borrower wallet or mandate could not be verified.')
+      const typedData = buildAcceptanceTypedData(getProtocolDomain(), {
+        mandateId: mockBytes32(mandate.mandateHash),
+        offerHash: mockBytes32(selected.offerHash),
+        expiry: String(Math.floor(Date.now() / 1000) + 300),
+        nonce: String(Date.now()),
       })
-      await acceptOfferApi(runId, selected.id, signature)
+      const signature = await wallet.signTypedData('Acceptance', typedData)
+      await acceptOfferApi(runId, selected.id, { typedData, signature, signer: asMockAddress(identity.address) })
       setSheet(null)
       toast.success('Your acceptance has been recorded.')
     } catch (error) {

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, BadgeCheck, Blocks, ChevronRight, ShieldCheck } from 'lucide-react'
-import { getBorrower, getCredentials, getLenders, getMandates, getChainEvents, getAdminOverview } from '@/lib/api'
+import { getProfile, getCredentials, getLenders, getMandates, getChainEvents, getAdminOverview } from '@/lib/api'
 import { formatINR } from '@/lib/format'
 import { useDemoStore } from '@/lib/store/demo-store'
 import { StatCard, Skeletons, EmptyState, StatusBadge } from '@/components/shared/primitives'
@@ -48,7 +48,7 @@ export function RouteContent({ path }: { path: string }) {
 function PortalOverview({ path }: { path: string }) {
   const personaId = useDemoStore((state) => state.personaId)
   const query = useQuery({ queryKey: ['portal-overview', personaId], queryFn: async () => {
-    const [borrower, credentials, lenders, mandates, events, admin] = await Promise.all([getBorrower(personaId), getCredentials(personaId), getLenders(), getMandates(personaId), getChainEvents({ limit: 30 }), getAdminOverview()])
+    const [borrower, credentials, lenders, mandates, events, admin] = await Promise.all([getProfile(personaId), getCredentials(personaId), getLenders(), getMandates(personaId), getChainEvents({ limit: 30 }), getAdminOverview()])
     return { borrower, credentials, lenders, mandates, events, admin }
   } })
   const heading = titleFor(path)

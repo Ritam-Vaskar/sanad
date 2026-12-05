@@ -3,12 +3,15 @@
  */
 
 import type { RunsApi } from '../types'
-import { startRun, subscribeRun, acceptOffer, getOffers } from '../mock-api'
+import { startRun, subscribeRun, getRunEvents, recordRunEvent, acceptOffer, getOffers, setRunStatus } from '../mock-api'
 
 export const mockRunsApi: RunsApi = {
   startRun,
   subscribeRun,
+  getRunEvents,
+  recordRunEvent,
   acceptOffer,
   getOffers,
+  setRunStatus,
 }
 

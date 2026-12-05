@@ -3,7 +3,9 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { BadgeCheck, CalendarDays, Check, ChevronRight, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Credential } from '@/types'
+import { getChainEvents } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { t, type BorrowerLanguage } from './copy'
 import { Badge } from '@/components/ui/badge'
@@ -13,7 +15,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { ConfirmDialog } from '@/components/shared/overlays'
 import { Skeleton } from '@/components/ui/skeleton'
 import { openChainDetail } from '@/lib/chain-details'
-import { useDemoStore } from '@/lib/store/demo-store'
 
 const proofTitles: Record<Credential['type'], string> = {
   KycCredential: 'Identity proof',
@@ -46,16 +47,20 @@ export function ProofCard({ credential, issuerName, language, showTechnical, onR
 }
 
 export function BorrowerTxChip({ value, block, commitmentHash, children }: { value: string; block?: number; commitmentHash?: string; children?: ReactNode }) {
-  function openDetails() {
-    const existing = useDemoStore.getState().chainEvents.find((event) => event.txHash === value)
-    openChainDetail(existing ?? {
-      id: `receipt-${value}`,
-      type: 'Public activity receipt',
-      txHash: value,
-      block: block ?? 0,
-      timestamp: new Date().toISOString(),
-      decoded: commitmentHash ? { commitmentHash } : {},
-    })
+  async function openDetails() {
+    try {
+      const existing = (await getChainEvents({ limit: 1000 })).find((event) => event.txHash === value)
+      openChainDetail(existing ?? {
+        id: `receipt-${value}`,
+        type: 'Public activity receipt',
+        txHash: value,
+        block: block ?? 0,
+        timestamp: new Date().toISOString(),
+        decoded: commitmentHash ? { commitmentHash } : {},
+      })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Receipt details could not be loaded.')
+    }
   }
 
   return <button type="button" aria-label={`View public receipt ${value}`} onClick={openDetails} className="inline-flex max-w-full items-center gap-2 rounded-full border border-chain/25 bg-chain/10 px-3 py-1.5 text-[10px] font-medium text-chain transition hover:bg-chain/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><span className="size-1.5 shrink-0 rounded-full bg-chain" /><span className="truncate">{children ?? t('en', 'Recorded on-chain · no personal data')}</span></button>

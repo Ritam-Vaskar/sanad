@@ -10,6 +10,9 @@ import {
   lenderListResponseSchema,
   lenderRequestListResponseSchema,
   policyListResponseSchema,
+  offerListResponseSchema,
+  activityListResponseSchema,
+  mutationResponseSchema,
 } from '@/lib/schemas'
 
 export function createLiveLenderApi(http: HttpClient): LenderApi {
@@ -33,6 +36,26 @@ export function createLiveLenderApi(http: HttpClient): LenderApi {
       return http.get<LenderPolicyDocument[]>(path, {
         schema: policyListResponseSchema,
       })
+    },
+
+    async getLenderOffers(lenderId) {
+      return http.get(`/lenders/${encodeURIComponent(lenderId)}/offers`, { schema: offerListResponseSchema })
+    },
+
+    async getComplianceLog(lenderId) {
+      return http.get(`/lenders/${encodeURIComponent(lenderId)}/compliance`, { schema: activityListResponseSchema })
+    },
+
+    async savePolicy(lenderId, values) {
+      await http.put(`/lenders/${encodeURIComponent(lenderId)}/policy`, values, { schema: mutationResponseSchema })
+    },
+
+    async saveSettings(lenderId, values) {
+      await http.patch(`/lenders/${encodeURIComponent(lenderId)}/settings`, values, { schema: mutationResponseSchema })
+    },
+
+    async rotateApiKey(lenderId) {
+      await http.post(`/lenders/${encodeURIComponent(lenderId)}/api-key/rotate`, {}, { schema: mutationResponseSchema })
     },
   }
 }

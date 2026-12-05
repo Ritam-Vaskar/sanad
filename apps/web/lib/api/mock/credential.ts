@@ -4,11 +4,14 @@
  */
 
 import type { CredentialApi } from '../types'
-import { issueCredential, revokeCredential, getStatusList } from '../mock-api'
+import { issueCredential, revokeCredential, getStatusList, getIssuerSubjects, getIssuedCredentials, getIssuerActivity } from '../mock-api'
 
 export const mockCredentialApi: CredentialApi = {
   issueCredential,
   revokeCredential,
   getStatusList,
+  getIssuerSubjects,
+  getIssuedCredentials,
+  getIssuerActivity,
 }
 

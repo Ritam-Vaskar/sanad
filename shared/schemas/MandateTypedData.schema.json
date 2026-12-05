@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MandateTypedData",
+  "title": "EIP-712 Mandate typed data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "types", "primaryType", "message"],
+  "properties": {
+    "domain": { "$ref": "ProtocolDomain.schema.json" },
+    "types": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Mandate"],
+      "properties": {
+        "Mandate": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "prefixItems": [
+            { "$ref": "#/$defs/borrower" },
+            { "$ref": "#/$defs/maxAmount" },
+            { "$ref": "#/$defs/maxEmi" },
+            { "$ref": "#/$defs/lendersHash" },
+            { "$ref": "#/$defs/disclosureMask" },
+            { "$ref": "#/$defs/nonce" },
+            { "$ref": "#/$defs/expiry" }
+          ],
+          "items": false
+        },
+        "$defs": {
+          "borrower": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "borrower" }, "type": { "const": "address" } } },
+          "maxAmount": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "maxAmount" }, "type": { "const": "uint256" } } },
+          "maxEmi": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "maxEmi" }, "type": { "const": "uint256" } } },
+          "lendersHash": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "lendersHash" }, "type": { "const": "bytes32" } } },
+          "disclosureMask": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "disclosureMask" }, "type": { "const": "uint32" } } },
+          "nonce": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "nonce" }, "type": { "const": "uint256" } } },
+          "expiry": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "expiry" }, "type": { "const": "uint64" } } }
+        }
+      }
+    },
+    "primaryType": { "const": "Mandate" },
+    "message": { "$ref": "Mandate.schema.json" }
+  }
+}

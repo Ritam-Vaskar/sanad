@@ -23,6 +23,10 @@ function isLiveWallet(): boolean {
 /** Stable singleton — does not change between renders. */
 const liveWallet = new LiveWalletProvider()
 
+export function getWalletProvider(): WalletProvider {
+  return isLiveWallet() ? liveWallet : mockWallet
+}
+
 export function useWallet(): WalletProvider {
-  return useMemo<WalletProvider>(() => (isLiveWallet() ? liveWallet : mockWallet), [])
+  return useMemo<WalletProvider>(() => getWalletProvider(), [])
 }

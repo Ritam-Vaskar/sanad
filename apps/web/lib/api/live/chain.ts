@@ -4,9 +4,9 @@
  */
 
 import type { ChainEvent } from '@/types'
-import type { ChainApi } from '../types'
+import type { ChainApi, PublicMandate, PublicReceipt } from '../types'
 import type { HttpClient } from '../http'
-import { chainEventListResponseSchema } from '@/lib/schemas'
+import { activityListResponseSchema, chainEventListResponseSchema, publicMandateListResponseSchema } from '@/lib/schemas'
 
 export function createLiveChainApi(http: HttpClient): ChainApi {
   return {
@@ -19,6 +19,20 @@ export function createLiveChainApi(http: HttpClient): ChainApi {
         },
         schema: chainEventListResponseSchema,
       })
+    },
+
+    async recordMockChainEvent() {
+      throw new Error('NEEDS BACKEND: synthetic chain events cannot be appended while the chain group is live.')
+    },
+
+    /** NEEDS BACKEND: replace with EthersChainReader mandate event decoding. */
+    async getPublicMandates() {
+      return http.get<PublicMandate[]>('/chain/mandates', { schema: publicMandateListResponseSchema })
+    },
+
+    /** GET /chain/receipts (NEEDS BACKEND; public identifiers only) */
+    async getPublicReceipts() {
+      return http.get<PublicReceipt[]>('/chain/receipts', { schema: activityListResponseSchema })
     },
   }
 }

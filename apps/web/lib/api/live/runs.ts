@@ -7,11 +7,14 @@
 
 import type { AgentRun, Offer } from '@/types'
 import type { RunsApi } from '../types'
+import type { SignedAcceptance } from '@/lib/protocol/types'
 import type { HttpClient } from '../http'
 import {
   agentRunResponseSchema,
   acceptOfferResponseSchema,
   offerListResponseSchema,
+  mutationResponseSchema,
+  signedAcceptanceSchema,
 } from '@/lib/schemas'
 
 export function createLiveRunsApi(http: HttpClient): RunsApi {
@@ -29,10 +32,18 @@ export function createLiveRunsApi(http: HttpClient): RunsApi {
       })
     },
 
-    async acceptOffer(runId, offerId, signature) {
+    async getRunEvents() {
+      throw new Error('NEEDS BACKEND: live timeline events are streamed by useRunEvents; no mock snapshot is available.')
+    },
+
+    async recordRunEvent() {
+      throw new Error('NEEDS BACKEND: live run events are persisted by the core service, not by the browser.')
+    },
+
+    async acceptOffer(runId, offerId, signedAcceptance: SignedAcceptance) {
       return http.post<{ runId: string; offerId: string; accepted: true; txHash?: string }>(
         `/runs/${runId}/accept`,
-        { offerId, signature },
+        { offerId, signedAcceptance: signedAcceptanceSchema.parse(signedAcceptance) },
         { schema: acceptOfferResponseSchema },
       )
     },
@@ -42,6 +53,11 @@ export function createLiveRunsApi(http: HttpClient): RunsApi {
       return http.get<Offer[]>(`/runs/${runId}/offers`, {
         schema: offerListResponseSchema,
       })
+    },
+
+    /** NEEDS BACKEND: live run state is owned by run events, not client-side updates. */
+    async setRunStatus(runId, status) {
+      await http.post(`/runs/${encodeURIComponent(runId)}/status`, { status }, { schema: mutationResponseSchema })
     },
   }
 }

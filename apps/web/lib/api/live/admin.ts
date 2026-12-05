@@ -12,6 +12,7 @@ import {
   auditLogResponseSchema,
   auditVerifyResponseSchema,
   attackScenarioListResponseSchema,
+  mutationResponseSchema,
 } from '@/lib/schemas'
 
 export function createLiveAdminApi(http: HttpClient): AdminApi {
@@ -47,6 +48,30 @@ export function createLiveAdminApi(http: HttpClient): AdminApi {
       return http.get<AttackScenario[]>('/lab/attack-scenarios', {
         schema: attackScenarioListResponseSchema,
       })
+    },
+
+    async approveRegistration(id, kind) {
+      await http.post(`/admin/queue/${encodeURIComponent(id)}/approve`, { kind }, { schema: mutationResponseSchema })
+    },
+
+    async rejectRegistration(id, kind, reason) {
+      await http.post(`/admin/queue/${encodeURIComponent(id)}/reject`, { kind, reason }, { schema: mutationResponseSchema })
+    },
+
+    async setIssuerActive(id, active) {
+      await http.post(`/admin/issuers/${encodeURIComponent(id)}/active`, { active }, { schema: mutationResponseSchema })
+    },
+
+    async setLenderActive(id, active) {
+      await http.post(`/admin/lenders/${encodeURIComponent(id)}/active`, { active }, { schema: mutationResponseSchema })
+    },
+
+    async rotateIssuerKey(id) {
+      await http.post(`/admin/issuers/${encodeURIComponent(id)}/rotate-key`, {}, { schema: mutationResponseSchema })
+    },
+
+    async setAuditTampering() {
+      throw new Error('NEEDS BACKEND: audit tampering is a local demo fixture and cannot be applied to live audit data.')
     },
   }
 }

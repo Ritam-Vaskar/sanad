@@ -55,6 +55,10 @@ function isLive(group: ApiGroupName): boolean {
   return LIVE_GROUPS.has(group)
 }
 
+export function isApiGroupLive(group: ApiGroupName): boolean {
+  return isLive(group)
+}
+
 function requireUrl(name: string, url: string): string {
   if (!url) {
     throw new Error(
@@ -137,10 +141,13 @@ export const api: SanadApi = buildApi()
 export const issueCredential = api.credential.issueCredential.bind(api.credential)
 export const revokeCredential = api.credential.revokeCredential.bind(api.credential)
 export const getStatusList = api.credential.getStatusList.bind(api.credential)
+export const getIssuerSubjects = api.credential.getIssuerSubjects.bind(api.credential)
+export const getIssuedCredentials = api.credential.getIssuedCredentials.bind(api.credential)
+export const getIssuerActivity = api.credential.getIssuerActivity.bind(api.credential)
 
 // wallet group
-export const getBorrowers = api.wallet.getBorrowers.bind(api.wallet)
-export const getBorrower = api.wallet.getBorrower.bind(api.wallet)
+export const getProfiles = api.wallet.getProfiles.bind(api.wallet)
+export const getProfile = api.wallet.getProfile.bind(api.wallet)
 export const getCredentials = api.wallet.getCredentials.bind(api.wallet)
 export const getMandates = api.wallet.getMandates.bind(api.wallet)
 
@@ -152,8 +159,11 @@ export const revokeMandate = api.mandate.revokeMandate.bind(api.mandate)
 // runs group
 export const startRun = api.runs.startRun.bind(api.runs)
 export const subscribeRun = api.runs.subscribeRun.bind(api.runs)
+export const getRunEvents = api.runs.getRunEvents.bind(api.runs)
+export const recordRunEvent = api.runs.recordRunEvent.bind(api.runs)
 export const acceptOffer = api.runs.acceptOffer.bind(api.runs)
 export const getOffers = api.runs.getOffers.bind(api.runs)
+export const setRunStatus = api.runs.setRunStatus.bind(api.runs)
 
 // activity group
 export const getActivity = api.activity.getActivity.bind(api.activity)
@@ -163,6 +173,11 @@ export const addMockReceipt = api.activity.addMockReceipt.bind(api.activity)
 export const getLenders = api.lender.getLenders.bind(api.lender)
 export const getLenderRequests = api.lender.getLenderRequests.bind(api.lender)
 export const getPolicies = api.lender.getPolicies.bind(api.lender)
+export const getLenderOffers = api.lender.getLenderOffers.bind(api.lender)
+export const getComplianceLog = api.lender.getComplianceLog.bind(api.lender)
+export const savePolicy = api.lender.savePolicy.bind(api.lender)
+export const saveLenderSettings = api.lender.saveSettings.bind(api.lender)
+export const rotateLenderApiKey = api.lender.rotateApiKey.bind(api.lender)
 
 // admin group
 export const getAdminOverview = api.admin.getAdminOverview.bind(api.admin)
@@ -170,9 +185,18 @@ export const getIssuers = api.admin.getIssuers.bind(api.admin)
 export const getAuditLog = api.admin.getAuditLog.bind(api.admin)
 export const verifyAuditChain = api.admin.verifyAuditChain.bind(api.admin)
 export const getAttackScenarios = api.admin.getAttackScenarios.bind(api.admin)
+export const approveRegistration = api.admin.approveRegistration.bind(api.admin)
+export const rejectRegistration = api.admin.rejectRegistration.bind(api.admin)
+export const setIssuerActive = api.admin.setIssuerActive.bind(api.admin)
+export const setLenderActive = api.admin.setLenderActive.bind(api.admin)
+export const rotateIssuerKey = api.admin.rotateIssuerKey.bind(api.admin)
+export const setAuditTampering = api.admin.setAuditTampering.bind(api.admin)
 
 // chain group
 export const getChainEvents = api.chain.getChainEvents.bind(api.chain)
+export const recordMockChainEvent = api.chain.recordMockChainEvent.bind(api.chain)
+export const getPublicMandates = api.chain.getPublicMandates.bind(api.chain)
+export const getPublicReceipts = api.chain.getPublicReceipts.bind(api.chain)
 
 // re-export types
 export type { AgentRun, Offer } from '@/types'
@@ -193,6 +217,8 @@ export type {
   ConsentReceipt,
   AdminOverview,
   AuditVerifyResult,
+  PublicReceipt,
+  PublicMandate,
 } from './types'
 export { ApiError, PolicyDenied, NetworkError, TimeoutError } from './http'
 

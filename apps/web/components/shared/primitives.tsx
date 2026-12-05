@@ -5,12 +5,12 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Check, Copy, ShieldCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CredentialStatus } from '@/types'
+import { getChainEvents } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { openChainDetail } from '@/lib/chain-details'
-import { useDemoStore } from '@/lib/store/demo-store'
 
 const statusClasses: Record<string, string> = {
   active: 'bg-success/10 text-success border-success/20', verified: 'bg-success/10 text-success border-success/20', accepted: 'bg-success/10 text-success border-success/20',
@@ -36,16 +36,20 @@ export function HashChip({ value, label = 'Hash' }: { value: string; label?: str
 }
 
 export function TxChip({ value, block }: { value: string; block?: number }) {
-  function openDetails() {
-    const event = useDemoStore.getState().chainEvents.find((item) => item.txHash === value) ?? {
-      id: `transaction-${value}`,
-      type: 'Transaction receipt',
-      txHash: value,
-      block: block ?? 0,
-      timestamp: new Date().toISOString(),
-      decoded: {},
+  async function openDetails() {
+    try {
+      const event = (await getChainEvents({ limit: 1000 })).find((item) => item.txHash === value) ?? {
+        id: `transaction-${value}`,
+        type: 'Transaction receipt',
+        txHash: value,
+        block: block ?? 0,
+        timestamp: new Date().toISOString(),
+        decoded: {},
+      }
+      openChainDetail(event)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Transaction details could not be loaded.')
     }
-    openChainDetail(event)
   }
 
   return <button type="button" aria-label={`View transaction ${value}`} onClick={openDetails} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-chain/25 bg-chain/10 px-2.5 py-1 font-mono text-[11px] text-chain transition hover:bg-chain/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><span className="size-1.5 shrink-0 rounded-full bg-chain" /><span className="truncate">{value}</span></button>

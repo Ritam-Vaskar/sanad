@@ -2,6 +2,8 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { getIssuers, getLenders } from '@/lib/api'
 import { useDemoStore } from '@/lib/store/demo-store'
 import { translatePortalPhrase } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
@@ -19,8 +21,12 @@ export function RoleSwitcher() {
 
 export function EntitySwitcher({ kind, path }: { kind: 'issuer' | 'lender'; path: string }) {
   const router = useRouter()
-  const issuers = useDemoStore((state) => state.issuers)
-  const lenders = useDemoStore((state) => state.lenders)
+  const query = useQuery({ queryKey: ['entity-switcher', kind], queryFn: async () => {
+    const [issuers, lenders] = await Promise.all([getIssuers(), getLenders()])
+    return { issuers, lenders }
+  } })
+  const issuers = query.data?.issuers ?? []
+  const lenders = query.data?.lenders ?? []
   const issuerId = path.startsWith('/issuer/') ? path.split('/')[2] : 'issuer-kyc'
   const lenderId = path.startsWith('/lender/') ? path.split('/')[2] : 'lender-a'
   const entities = kind === 'issuer'
@@ -43,7 +49,8 @@ export function EntitySwitcher({ kind, path }: { kind: 'issuer' | 'lender'; path
     }
     router.push(`/${kind}/${id}${legacySection ? `/${legacySection}` : ''}`)
   }
-  return <label className="hidden items-center gap-1.5 sm:flex"><span className="sr-only">Switch {kind} entity</span><select aria-label={`Switch ${kind} entity`} value={entities.some((entity) => entity.id === selectedId) ? selectedId : entities[0]?.id} onChange={(event) => switchEntity(event.target.value)} className="h-8 max-w-40 rounded-lg border border-border bg-surface px-2 text-[10px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary">{entities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select></label>
+  if (query.isError) return <span role="alert" className="hidden text-[10px] text-danger sm:inline">Entities unavailable</span>
+  return <label className="hidden items-center gap-1.5 sm:flex"><span className="sr-only">Switch {kind} entity</span><select aria-label={`Switch ${kind} entity`} disabled={query.isLoading || entities.length === 0} value={entities.some((entity) => entity.id === selectedId) ? selectedId : entities[0]?.id} onChange={(event) => switchEntity(event.target.value)} className="h-8 max-w-40 rounded-lg border border-border bg-surface px-2 text-[10px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary">{entities.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}</select></label>
 }
 
 export function LanguageToggle() {

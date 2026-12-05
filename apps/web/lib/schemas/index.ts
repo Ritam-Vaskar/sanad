@@ -60,6 +60,19 @@ export const statusListResponseSchema = z.object({
   listHash: text, lastOnChainRootTx: text,
 }).nullable()
 
+export const issuerCredentialMetadataResponseSchema = z.object({
+  id: text,
+  issuerId: text,
+  type: z.enum(['KycCredential', 'GigIncomeCredential', 'CashFlowCredential']),
+  subjectAlias: text,
+  status: z.enum(['active', 'revoked', 'expired']),
+  issuedAt: timestamp,
+  validUntil: timestamp,
+  statusListIndex: z.number().int().nonnegative(),
+})
+
+export const mutationResponseSchema = z.object({ ok: z.literal(true) })
+
 // wallet-facing group
 export const borrowerResponseSchema = z.object({
   id: text, name: text, age: z.number().int().positive(),
@@ -82,6 +95,14 @@ export const mandateListResponseSchema = z.array(z.object({
   status: z.enum(['active', 'expired', 'revoked']),
   mandateHash: text, txHash: text,
 }))
+
+export const publicMandateListResponseSchema = z.array(z.object({
+  id: text,
+  mandateHash: text,
+  expiresAt: timestamp,
+  status: z.enum(['active', 'expired', 'revoked']),
+  txHash: text,
+}).strict())
 
 // mandate group
 export const mandateProposalResponseSchema = z.object({
@@ -118,6 +139,52 @@ export const agentRunResponseSchema = z.object({
 export const acceptOfferResponseSchema = z.object({
   runId: text, offerId: text, accepted: z.literal(true), txHash: text.optional(),
 })
+
+export const protocolDomainSchema = z.object({
+  name: z.literal('Sanad'),
+  version: z.literal('1'),
+  chainId: z.number().int().positive(),
+  verifyingContract: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+}).strict()
+
+const eip712TypeFieldSchema = z.object({ name: text, type: text }).strict()
+
+export const acceptanceMessageSchema = z.object({
+  mandateId: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  offerHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  expiry: z.string().regex(/^[0-9]+$/),
+  nonce: z.string().regex(/^[0-9]+$/),
+}).strict()
+
+export const mandateMessageSchema = z.object({
+  borrower: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+  maxAmount: z.string().regex(/^[0-9]+$/),
+  maxEmi: z.string().regex(/^[0-9]+$/),
+  lendersHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  disclosureMask: z.number().int().min(0).max(255),
+  nonce: z.string().regex(/^[0-9]+$/),
+  expiry: z.string().regex(/^[0-9]+$/),
+}).strict()
+
+export const mandateTypedDataSchema = z.object({
+  domain: protocolDomainSchema,
+  types: z.object({ Mandate: z.array(eip712TypeFieldSchema).length(7) }).strict(),
+  primaryType: z.literal('Mandate'),
+  message: mandateMessageSchema,
+}).strict()
+
+export const acceptanceTypedDataSchema = z.object({
+  domain: protocolDomainSchema,
+  types: z.object({ Acceptance: z.array(eip712TypeFieldSchema).length(4) }).strict(),
+  primaryType: z.literal('Acceptance'),
+  message: acceptanceMessageSchema,
+}).strict()
+
+export const signedAcceptanceSchema = z.object({
+  typedData: acceptanceTypedDataSchema,
+  signature: text,
+  signer: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+}).strict()
 
 // activity group
 export const activityEntryResponseSchema = z.object({

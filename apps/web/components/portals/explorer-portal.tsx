@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Activity, BadgeCheck, CalendarClock, FileCheck2, Landmark, Network, Search, ShieldCheck, ShieldX } from 'lucide-react'
-import type { ChainEvent, Issuer, Lender } from '@/types'
+import type { ChainEvent } from '@/types'
+import { getPublicMandates, getPublicReceipts, verifyAuditChain } from '@/lib/api'
 import { useChain } from '@/lib/chain'
 import { openChainDetail } from '@/lib/chain-details'
 import { useDemoStore } from '@/lib/store/demo-store'
@@ -14,6 +16,7 @@ import { EmptyState, StatCard, StatusBadge } from '@/components/shared/primitive
 import { PortalHeading, PortalQueryState, SectionHeading } from './portal-shared'
 
 type ExplorerRow = { id: string; title: string; subtitle: string; status?: string; meta?: string; event: ChainEvent }
+const emptyRows: never[] = []
 
 function publicDecoded(decoded: ChainEvent['decoded']) {
   return Object.fromEntries(Object.entries(decoded).filter(([key]) => /(?:id|hash|root)$/i.test(key)))
@@ -38,36 +41,24 @@ function formatTimestamp(value: string) {
 export function ExplorerPortal() {
   const chain = useChain()
   const hydrated = useDemoStore((state) => state.hasHydrated)
-  const storeEvents = useDemoStore((state) => state.chainEvents)
-  const storeIssuers = useDemoStore((state) => state.issuers)
-  const storeLenders = useDemoStore((state) => state.lenders)
-  const mandates = useDemoStore((state) => state.mandates)
-  const activity = useDemoStore((state) => state.activity)
   const liveFeed = useDemoStore((state) => state.liveFeed)
   const setLiveFeed = useDemoStore((state) => state.setLiveFeed)
-  const simulateTampering = useDemoStore((state) => state.admin.simulateTampering)
-  const [chainEvents, setChainEvents] = useState<ChainEvent[] | null>(null)
-  const [chainIssuers, setChainIssuers] = useState<Issuer[] | null>(null)
-  const [chainLenders, setChainLenders] = useState<Lender[] | null>(null)
-
-  useEffect(() => {
-    let active = true
-    Promise.all([chain.getEvents(), chain.getIssuers(), chain.getLenders()])
-      .then(([ev, iss, len]) => {
-        if (!active) return
-        setChainEvents(ev)
-        setChainIssuers(iss)
-        setChainLenders(len)
-      })
-      .catch(() => {
-        // Fallback to store data if chain reader fails or is a live stub
-      })
-    return () => { active = false }
-  }, [chain, storeEvents, storeIssuers, storeLenders])
-
-  const events = chainEvents ?? storeEvents
-  const issuers = chainIssuers ?? storeIssuers
-  const lenders = chainLenders ?? storeLenders
+  const query = useQuery({
+    queryKey: ['explorer-data'],
+    queryFn: async () => {
+      const [events, issuers, lenders, mandates, receipts, audit] = await Promise.all([
+        chain.getEvents(), chain.getIssuers(), chain.getLenders(),
+        getPublicMandates(), getPublicReceipts(), verifyAuditChain(),
+      ])
+      return { events, issuers, lenders, mandates, receipts, audit }
+    },
+    refetchInterval: liveFeed ? 8000 : false,
+  })
+  const events = query.data?.events ?? emptyRows
+  const issuers = query.data?.issuers ?? emptyRows
+  const lenders = query.data?.lenders ?? emptyRows
+  const mandates = query.data?.mandates ?? emptyRows
+  const activity = query.data?.receipts ?? emptyRows
   const [search, setSearch] = useState('')
   const [eventType, setEventType] = useState('all')
   const [timeRange, setTimeRange] = useState('all')
@@ -88,7 +79,7 @@ export function ExplorerPortal() {
     return () => window.clearTimeout(timeout)
   }, [events])
 
-  const receiptRows = useMemo(() => activity.filter((item) => Boolean(item.commitmentHash && item.lenderId)), [activity])
+  const receiptRows = useMemo(() => activity, [activity])
   const eventTypes = useMemo(() => Array.from(new Set(events.map((event) => event.type))).sort(), [events])
   const filteredEvents = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -117,12 +108,12 @@ export function ExplorerPortal() {
   const mandatesCreated = Math.max(mandates.length, events.filter((event) => ['MandateCreated', 'MandateRecorded'].includes(event.type)).length)
   const mandatesRevoked = Math.max(mandates.filter((mandate) => mandate.status === 'revoked').length, events.filter((event) => event.type === 'MandateRevoked').length)
 
-  return <PortalQueryState loading={!hydrated} error={false} retry={() => { setSearch(''); setEventType('all'); setTimeRange('all') }}>
+  return <PortalQueryState loading={!hydrated || query.isLoading} error={query.isError} retry={() => { void query.refetch() }}>
     <div className="grid gap-6">
       <PortalHeading eyebrow="Public trust network" title="SanadTrustRegistry Explorer" description="Inspect public registry events, consent receipts, and status roots on Base Sepolia. Borrower identity and private claims stay off-chain." action={<StatusBadge status="onchain" label="Base Sepolia · testnet" />} />
       <div id="live-feed" className="grid gap-3 rounded-2xl border border-chain/20 bg-chain/[0.045] p-4 sm:grid-cols-[1fr_auto] sm:items-center">
         <div className="flex items-start gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl border border-chain/20 bg-chain/10 text-chain"><ShieldCheck className="size-4" /></span><div><p className="text-xs font-semibold text-chain">No personal data is ever stored on-chain</p><p className="mt-1 text-[11px] leading-5 text-muted-foreground">Only issuer, lender, mandate, status-root and salted commitment identifiers are indexed.</p></div></div>
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end"><StatusBadge status={simulateTampering ? 'failed' : 'verified'} label={simulateTampering ? 'Audit chain check failed' : 'Audit chain verified'} /><label className="flex items-center gap-2 rounded-full border border-chain/20 bg-background/70 px-3 py-2 text-[11px] text-chain"><span>Live feed</span><Switch checked={liveFeed} onCheckedChange={setLiveFeed} aria-label="Toggle live chain event feed" /></label></div>
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end"><StatusBadge status={query.data?.audit.valid ? 'verified' : 'failed'} label={query.data?.audit.valid ? 'Audit chain verified' : 'Audit chain check failed'} /><label className="flex items-center gap-2 rounded-full border border-chain/20 bg-background/70 px-3 py-2 text-[11px] text-chain"><span>Live feed</span><Switch checked={liveFeed} onCheckedChange={setLiveFeed} aria-label="Toggle live chain event feed" /></label></div>
       </div>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
         <StatCard label="Issuers" value={issuers.length} icon={<BadgeCheck />} accent="violet" />

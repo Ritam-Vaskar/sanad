@@ -3,6 +3,7 @@ export type RegistryStatus = 'active' | 'pending' | 'suspended'
 export type Claim = { key: string; label: string; value: string | number | boolean; disclosable: boolean; sharedByDefault: boolean; sensitive: boolean }
 export type Borrower = { id: string; name: string; age: number; city: string; did: string; ethAddress: string; occupation: string; monthlyIncome: number; monthlyObligations?: number; kycStatus: string; notes: string; riskFlag?: boolean }
 export type Credential = { id: string; subjectId: string; type: 'KycCredential' | 'GigIncomeCredential' | 'CashFlowCredential'; issuerId: string; status: CredentialStatus; issuedAt: string; validUntil: string; statusListIndex: number; claims: Claim[] }
+export type IssuedCredentialMetadata = { id: string; issuerId: string; type: Credential['type']; subjectAlias: string; status: CredentialStatus; issuedAt: string; validUntil: string; statusListIndex: number }
 export type Issuer = { id: string; name: string; did: string; keyHash: string; registryStatus: RegistryStatus; schemas: string[]; statusListSize: number; issuedCount: number; revokedCount: number; address: string }
 export type LenderPolicy = { minAmount: number; maxAmount: number; minTenure: number; maxTenure: number; foirLimit: number; minIncome: number; feePercent: number }
 export type Lender = { id: string; name: string; did: string; address: string; status: RegistryStatus; summary: string; policy: LenderPolicy; apiKeyMasked: string; webhookUrl?: string; notifications?: { email: boolean; webhook: boolean } }

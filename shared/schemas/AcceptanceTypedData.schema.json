@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AcceptanceTypedData",
+  "title": "EIP-712 Acceptance typed data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "types", "primaryType", "message"],
+  "properties": {
+    "domain": { "$ref": "ProtocolDomain.schema.json" },
+    "types": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Acceptance"],
+      "properties": {
+        "Acceptance": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "prefixItems": [
+            { "$ref": "#/$defs/mandateId" },
+            { "$ref": "#/$defs/offerHash" },
+            { "$ref": "#/$defs/expiry" },
+            { "$ref": "#/$defs/nonce" }
+          ],
+          "items": false
+        },
+        "$defs": {
+          "mandateId": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "mandateId" }, "type": { "const": "bytes32" } } },
+          "offerHash": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "offerHash" }, "type": { "const": "bytes32" } } },
+          "expiry": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "expiry" }, "type": { "const": "uint64" } } },
+          "nonce": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "const": "nonce" }, "type": { "const": "uint256" } } }
+        }
+      }
+    },
+    "primaryType": { "const": "Acceptance" },
+    "message": { "$ref": "Acceptance.schema.json" }
+  }
+}
