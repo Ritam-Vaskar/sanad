@@ -7,7 +7,7 @@
 import type { Borrower, Mandate } from '@/types'
 import type { WalletApi } from '../types'
 import type { HttpClient } from '../http'
-import { LiveWalletProvider } from '@/lib/wallet/live'
+import { getLiveWalletProvider } from '@/lib/wallet/use-wallet'
 import {
   borrowerListResponseSchema,
   borrowerResponseSchema,
@@ -16,7 +16,7 @@ import {
 } from '@/lib/schemas'
 
 export function createLiveWalletApi(http: HttpClient): WalletApi {
-  const wallet = new LiveWalletProvider()
+  const wallet = getLiveWalletProvider()
   return {
     async getProfiles() {
       return http.get<Borrower[]>('/profiles', {
@@ -31,7 +31,7 @@ export function createLiveWalletApi(http: HttpClient): WalletApi {
     },
 
     async getCredentials(borrowerId) {
-      const entries = await wallet.listCredentials(borrowerId)
+      const entries = await wallet.listCredentials()
       return credentialListResponseSchema.parse(entries.map((entry) => ({
         ...entry,
         subjectId: borrowerId,

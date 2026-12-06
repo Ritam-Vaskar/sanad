@@ -1,11 +1,11 @@
-import type { WalletVault } from '@/types'
+import type { CredentialStatus, WalletVault } from '@/types'
 
 /**
  * WalletProvider interface — C6 seam.
  *
  * The UI uses only this interface through useWallet().
  * Two implementations exist: MockWalletProvider (current behaviour, unchanged)
- * and LiveWalletProvider (stub — throws NEEDS BACKEND until wired).
+ * and LiveWalletProvider (IndexedDB-backed browser wallet).
  */
 
 export interface WalletIdentity {
@@ -20,7 +20,7 @@ export interface WalletCredential {
   subjectId: string
   type: string
   issuerId: string
-  status: string
+  status: CredentialStatus
   issuedAt: string
   validUntil: string
   statusListIndex: number
@@ -51,9 +51,9 @@ export interface WalletProvider {
 
   /**
    * List credentials currently stored in the wallet.
-   * In mock mode these come from the Zustand store.
+   * In mock mode these come from the Zustand store; in live mode they are decrypted from IndexedDB.
    */
-  listCredentials(borrowerId: string): Promise<WalletCredential[]>
+  listCredentials(borrowerId?: string): Promise<WalletCredential[]>
 
   /**
    * Store a raw SD-JWT string as a new credential.
