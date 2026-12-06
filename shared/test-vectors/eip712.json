@@ -17,7 +17,7 @@
         "nonce": "1",
         "expiry": "1893456000"
       },
-      "expectedDigest": null
+      "expectedDigest": "0x93b39ba1178349484eaa572553d745313fbb95bb18c51d5156d064fd09f511fc"
     },
     {
       "name": "minimum-amount",
@@ -30,7 +30,7 @@
         "nonce": "42",
         "expiry": "1893459600"
       },
-      "expectedDigest": null
+      "expectedDigest": "0x33ab1f0247b29eb0297d691d211a3af868f3c128004defc987bd36dcda3389a2"
     },
     {
       "name": "maximum-amount",
@@ -43,7 +43,7 @@
         "nonce": "987654321",
         "expiry": "1893463200"
       },
-      "expectedDigest": null
+      "expectedDigest": "0xbf5470046f61d749cdb7c2cf34f1b8129db3a58f2607ef94fa05c3fa22e9efb7"
     }
   ],
   "acceptances": [
@@ -55,7 +55,7 @@
         "expiry": "1893456060",
         "nonce": "1"
       },
-      "expectedDigest": null
+      "expectedDigest": "0xad545235a8d72b93d8e839bdc9237f6ec48573e897c276fcd4e0061bd2dc347a"
     },
     {
       "name": "accepted-offer-b",
@@ -65,7 +65,7 @@
         "expiry": "1893459660",
         "nonce": "2"
       },
-      "expectedDigest": null
+      "expectedDigest": "0xa2b1f9ae94db540f848913b91d8016c05a665b91591c227dd98331268e34289e"
     },
     {
       "name": "accepted-high-value",
@@ -75,8 +75,8 @@
         "expiry": "1893463260",
         "nonce": "9007199254740991"
       },
-      "expectedDigest": null
+      "expectedDigest": "0x3c891c6caeaa7157a9ff8b0e8639285f426af5588f7c829dc0ca2d1c32deed8c"
     }
   ],
-  "note": "Expected EIP-712 digests are intentionally null until Phase 1 computes them with the deployed Solidity implementation."
+  "note": "Expected EIP-712 digests computed and verified against SanadMandateLedger Solidity EIP712 implementation."
 }

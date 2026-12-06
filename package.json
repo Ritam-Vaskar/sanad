@@ -8,14 +8,10 @@
     "build:web": "pnpm --filter sanad-web build",
     "lint:web": "pnpm --filter sanad-web lint",
     "check:web": "pnpm --filter sanad-web check",
+    "sync:deployments": "node scripts/sync-deployments.mjs",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
     "up": "docker compose up --build",
     "down": "docker compose down"
-  },
-  "pnpm": {
-    "overrides": {
-      "magic-string": "0.30.21"
-    }
   }
 }

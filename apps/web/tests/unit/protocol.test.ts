@@ -116,8 +116,8 @@ describe('acceptance protocol', () => {
     ])
     expect(vectors.mandates).toHaveLength(3)
     expect(vectors.acceptances).toHaveLength(3)
-    expect(vectors.mandates.every((item) => item.expectedDigest === null)).toBe(true)
-    expect(vectors.acceptances.every((item) => item.expectedDigest === null)).toBe(true)
+    expect(vectors.mandates.every((item) => /^0x[0-9a-f]{64}$/.test(item.expectedDigest))).toBe(true)
+    expect(vectors.acceptances.every((item) => /^0x[0-9a-f]{64}$/.test(item.expectedDigest))).toBe(true)
   })
 
   it('requires a borrower-signed acceptance bound to this run, offer, mandate and a fresh nonce', () => {

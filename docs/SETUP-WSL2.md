@@ -15,6 +15,14 @@ From the WSL2 terminal:
 
 Use Foundry's Linux installation (`foundryup`) from WSL2. Run `forge build` and `forge test` from the repository root or `contracts/` as appropriate. Do not deploy until the contract tests pass and the deployment script verifies the testnet allowlist.
 
+After deploying locally or to an approved testnet, sync the contract addresses and chain ID:
+
+```sh
+pnpm sync:deployments
+```
+
+This copies `shared/deployments.json` to the web app and updates only public address/chain-ID values in `.env.example` templates. It rejects mainnet and unsupported chain IDs; it never reads or writes private keys. Pass `--source <path>` to sync from a different deployment JSON file.
+
 ## Python
 
 Create and activate an isolated environment from WSL2:

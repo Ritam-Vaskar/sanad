@@ -30,8 +30,19 @@ contract SanadMandateLedger is Ownable2Step, Pausable, EIP712 {
         bool revoked;
     }
 
+    struct Acceptance {
+        bytes32 mandateId;
+        bytes32 offerHash;
+        uint64 expiry;
+        uint256 nonce;
+    }
+
     bytes32 public constant MANDATE_TYPEHASH = keccak256(
         "Mandate(address borrower,uint256 maxAmount,uint256 maxEmi,bytes32 lendersHash,uint32 disclosureMask,uint256 nonce,uint64 expiry)"
+    );
+
+    bytes32 public constant ACCEPTANCE_TYPEHASH = keccak256(
+        "Acceptance(bytes32 mandateId,bytes32 offerHash,uint64 expiry,uint256 nonce)"
     );
 
     bytes32 public constant REVOKE_MANDATE_TYPEHASH = keccak256(
@@ -103,6 +114,22 @@ contract SanadMandateLedger is Ownable2Step, Pausable, EIP712 {
 
     function hashMandate(Mandate calldata m) public view returns (bytes32) {
         return _hashTypedDataV4(hashMandateStruct(m));
+    }
+
+    function hashAcceptanceStruct(Acceptance calldata a) public pure returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                ACCEPTANCE_TYPEHASH,
+                a.mandateId,
+                a.offerHash,
+                a.expiry,
+                a.nonce
+            )
+        );
+    }
+
+    function hashAcceptance(Acceptance calldata a) public view returns (bytes32) {
+        return _hashTypedDataV4(hashAcceptanceStruct(a));
     }
 
     function hashRevokeMandate(
