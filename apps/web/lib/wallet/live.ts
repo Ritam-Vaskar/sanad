@@ -29,6 +29,10 @@ export class LiveWalletProvider implements WalletProvider {
     throw new Error(STUB)
   }
 
+  getEncryptedBackup(): { ownerId: string | null; vault: import('@/types').WalletVault } | null {
+    throw new Error(STUB)
+  }
+
   async listCredentials(_borrowerId: string): Promise<WalletCredential[]> {
     throw new Error(STUB)
   }

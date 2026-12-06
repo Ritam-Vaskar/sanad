@@ -63,7 +63,6 @@ export function AssistantScreen({ borrower, lenders, language }: { borrower: Bor
   const wallet = useWallet()
   const speed = useDemoStore((state) => state.speed)
   const showTechnical = useDemoStore((state) => state.showTechnical)
-  const walletVault = useDemoStore((state) => state.walletVault)
   const [turns, setTurns] = useState<ChatTurn[]>([{ id: 'welcome', role: 'assistant', text: t(language, 'Tell me what you need, and I’ll prepare a permission for you to review.') }])
   const [draftText, setDraftText] = useState('')
   const [thinking, setThinking] = useState(-1)
@@ -103,7 +102,7 @@ export function AssistantScreen({ borrower, lenders, language }: { borrower: Bor
   }
 
   async function signPermission() {
-    if (!slip || !walletVault || passphrase.trim().length < 6 || signing) return
+    if (!slip || passphrase.trim().length < 6 || signing) return
     setSigning(true)
     try {
       await wallet.unlock(passphrase)

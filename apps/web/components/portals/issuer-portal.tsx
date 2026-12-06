@@ -6,11 +6,10 @@ import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { toast } from 'sonner'
 import { ArrowRight, BadgeCheck, Check, Clock3, Download, FileKey2, FilePlus2, KeyRound, LoaderCircle, LockKeyhole, ShieldCheck, X } from 'lucide-react'
-import type { Borrower, Claim, Credential, Issuer } from '@/types'
-import { getAuditLog, getBorrowers, getChainEvents, getCredentials, getIssuers, issueCredential, revokeCredential } from '@/lib/api'
+import type { ActivityEntry, Borrower, ChainEvent, Claim, Credential, IssuedCredentialMetadata, Issuer, StatusList } from '@/types'
+import { getChainEvents, getIssuerActivity, getIssuerSubjects, getIssuedCredentials, getIssuers, getStatusList, issueCredential, revokeCredential, rotateIssuerKey } from '@/lib/api'
 import { formatDate, formatINR } from '@/lib/format'
 import { downloadCsvFile } from '@/lib/download'
-import { useDemoStore } from '@/lib/store/demo-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -67,36 +66,34 @@ function claimsFor(type: Credential['type'], borrower: Borrower): Claim[] {
 
 export function IssuerPortal({ path }: { path: string }) {
   const { issuerId, section } = issuerRoute(path)
-  const personaId = useDemoStore((state) => state.personaId)
-  const issuers = useDemoStore((state) => state.issuers)
-  const borrowers = useDemoStore((state) => state.borrowers)
-  const credentials = useDemoStore((state) => state.credentials)
-  const statusLists = useDemoStore((state) => state.statusLists)
-  const activity = useDemoStore((state) => state.activity)
-  const chainEvents = useDemoStore((state) => state.chainEvents)
-  const query = useQuery({ queryKey: ['issuer-portal', issuerId, personaId], queryFn: async () => {
-    const [people, registry, currentProofs, audit, events] = await Promise.all([getBorrowers(), getIssuers(), getCredentials(personaId), getAuditLog(), getChainEvents({ limit: 40 })])
-    return { people, registry, currentProofs, audit, events }
+  const query = useQuery({ queryKey: ['issuer-portal', issuerId], queryFn: async () => {
+    const [people, registry, credentials, activity, statusList, events] = await Promise.all([
+      getIssuerSubjects(), getIssuers(), getIssuedCredentials(issuerId), getIssuerActivity(issuerId),
+      getStatusList(issuerId), getChainEvents({ limit: 40 }),
+    ])
+    return { people, registry, credentials, activity, statusList, events }
   } })
-  const issuer = issuers.find((item) => item.id === issuerId)
+  const issuer = query.data?.registry.find((item) => item.id === issuerId)
   const credentialType = issuerTypes[issuerId] ?? 'KycCredential'
-  const issuerCredentials = credentials.filter((credential) => credential.issuerId === issuerId)
+  const borrowers = query.data?.people ?? []
+  const issuerCredentials = query.data?.credentials ?? []
+  const refresh = () => { void query.refetch() }
   const heading = section === 'overview' ? 'Issuer overview' : section === 'subjects' ? 'Credential subjects' : section === 'issue' ? 'Issue a credential' : section === 'credentials' ? 'Issued credentials' : section === 'status' ? 'Status list' : section === 'keys' ? 'Keys and DID' : 'Issuer activity'
   return <PortalQueryState loading={query.isLoading} error={query.isError} retry={() => { void query.refetch() }}>
     {!issuer ? <EmptyState title="Issuer not found" description="Choose an active issuer from the entity selector to open its workspace." /> : <div className="grid gap-6">
       <PortalHeading eyebrow={`${issuer.name} · ${issuer.id}`} title={heading} description={section === 'issue' ? typeDescriptions[credentialType] : 'Issue portable, verifiable proofs while keeping borrower data under the borrower’s control.'} />
-      {section === 'overview' && <IssuerOverview issuer={issuer} credentials={issuerCredentials} chainEvents={chainEvents} />}
-      {section === 'subjects' && <SubjectsPage issuerId={issuerId} type={credentialType} borrowers={borrowers} credentials={credentials} />}
+      {section === 'overview' && <IssuerOverview issuer={issuer} credentials={issuerCredentials} chainEvents={query.data?.events ?? []} />}
+      {section === 'subjects' && <SubjectsPage issuerId={issuerId} type={credentialType} borrowers={borrowers} credentials={issuerCredentials} />}
       {section === 'issue' && <IssueWizard issuer={issuer} type={credentialType} borrowers={borrowers} />}
-      {section === 'credentials' && <CredentialsPage credentials={issuerCredentials} />}
-      {section === 'status' && <StatusListPage issuer={issuer} credentials={issuerCredentials} list={statusLists.find((item) => item.issuerId === issuerId)} />}
-      {section === 'keys' && <KeysPage issuer={issuer} />}
-      {section === 'activity' && <ActivityPage issuer={issuer} credentials={issuerCredentials} activity={activity} chainEvents={chainEvents} />}
+      {section === 'credentials' && <CredentialsPage credentials={issuerCredentials} onUpdated={refresh} />}
+      {section === 'status' && <StatusListPage issuer={issuer} credentials={issuerCredentials} list={query.data?.statusList ?? undefined} />}
+      {section === 'keys' && <KeysPage issuer={issuer} onUpdated={refresh} />}
+      {section === 'activity' && <ActivityPage issuer={issuer} credentials={issuerCredentials} activity={query.data?.activity ?? []} chainEvents={query.data?.events ?? []} />}
     </div>}
   </PortalQueryState>
 }
 
-function IssuerOverview({ issuer, credentials, chainEvents }: { issuer: Issuer; credentials: Credential[]; chainEvents: ReturnType<typeof useDemoStore.getState>['chainEvents'] }) {
+function IssuerOverview({ issuer, credentials, chainEvents }: { issuer: Issuer; credentials: IssuedCredentialMetadata[]; chainEvents: ChainEvent[] }) {
   const active = credentials.filter((credential) => credential.status === 'active').length
   const revoked = credentials.filter((credential) => credential.status === 'revoked').length
   const [now] = useState(() => Date.now())
@@ -107,18 +104,14 @@ function IssuerOverview({ issuer, credentials, chainEvents }: { issuer: Issuer; 
   return <div className="grid gap-5">
     <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${issuer.registryStatus === 'active' ? 'border-success/20 bg-success/[0.06]' : 'border-danger/25 bg-danger/[0.06]'}`}><div className="flex items-center gap-2 text-sm font-medium"><span className={`grid size-8 place-items-center rounded-lg ${issuer.registryStatus === 'active' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}><ShieldCheck className="size-4" /></span>{issuer.registryStatus === 'active' ? 'Active in SanadTrustRegistry' : 'Inactive in SanadTrustRegistry'}</div><StatusBadge status={issuer.registryStatus} /></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><StatCard label="Issued" value={credentials.length} icon={<FilePlus2 />} /><StatCard label="Active" value={active} icon={<BadgeCheck />} accent="teal" /><StatCard label="Revoked" value={revoked} icon={<X />} accent="amber" /><StatCard label="Expiring in 30 days" value={expiring} icon={<Clock3 />} accent="violet" /></div>
-    <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]"><Card><CardHeader><CardTitle className="text-sm">Issuance over time</CardTitle><CardDescription>Credential signing activity across the last six months.</CardDescription></CardHeader><CardContent><IssuanceAreaChart /></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Recent activity</CardTitle><CardDescription>Latest proofs and registry roots from this issuer.</CardDescription></CardHeader><CardContent className="grid gap-3">{recent.length === 0 && relevantEvents.length === 0 ? <EmptyState title="No activity yet" description="Issued proofs and status updates will appear here." /> : <>{recent.map((credential) => <div key={credential.id} className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-background/40 px-3 py-2.5"><div className="min-w-0"><p className="truncate text-xs font-medium">{credentialNames[credential.type]} · {displayAliasFromId(credential.subjectId)}</p><p className="mt-1 text-[10px] text-muted-foreground">{formatDate(credential.issuedAt, 'd MMM, HH:mm')}</p></div><StatusBadge status={credential.status} /></div>)}{relevantEvents.map((event) => <div key={event.id} className="flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-xs"><span className="truncate">{event.type}</span><TxChip value={event.txHash} block={event.block} /></div>)}</>}</CardContent></Card></div>
+    <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]"><Card><CardHeader><CardTitle className="text-sm">Issuance over time</CardTitle><CardDescription>Credential signing activity across the last six months.</CardDescription></CardHeader><CardContent><IssuanceAreaChart /></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Recent activity</CardTitle><CardDescription>Latest proofs and registry roots from this issuer.</CardDescription></CardHeader><CardContent className="grid gap-3">{recent.length === 0 && relevantEvents.length === 0 ? <EmptyState title="No activity yet" description="Issued proofs and status updates will appear here." /> : <>{recent.map((credential) => <div key={credential.id} className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-background/40 px-3 py-2.5"><div className="min-w-0"><p className="truncate text-xs font-medium">{credentialNames[credential.type]} · {credential.subjectAlias}</p><p className="mt-1 text-[10px] text-muted-foreground">{formatDate(credential.issuedAt, 'd MMM, HH:mm')}</p></div><StatusBadge status={credential.status} /></div>)}{relevantEvents.map((event) => <div key={event.id} className="flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-xs"><span className="truncate">{event.type}</span><TxChip value={event.txHash} block={event.block} /></div>)}</>}</CardContent></Card></div>
   </div>
 }
 
-function displayAliasFromId(subjectId: string) {
-  return `Borrower #${subjectId.toUpperCase().slice(0, 4)}`
-}
-
-function SubjectsPage({ issuerId, type, borrowers, credentials }: { issuerId: string; type: Credential['type']; borrowers: Borrower[]; credentials: Credential[] }) {
+function SubjectsPage({ issuerId, type, borrowers, credentials }: { issuerId: string; type: Credential['type']; borrowers: Borrower[]; credentials: IssuedCredentialMetadata[] }) {
   const rows = borrowers.map((borrower) => {
     const eligibility = eligibilityFor(type, borrower)
-    const existing = credentials.filter((credential) => credential.subjectId === borrower.id && credential.type === type).length
+    const existing = credentials.filter((credential) => credential.subjectAlias === displayAlias(borrower) && credential.type === type).length
     return { id: borrower.id, subject: borrower.name, alias: displayAlias(borrower), location: borrower.city.split(',')[0], summary: `${borrower.kycStatus === 'verified' ? 'KYC verified' : 'KYC review'} · ${formatINR(borrower.monthlyIncome)} monthly`, eligibility: eligibility.text, eligible: eligibility.eligible, existing }
   })
   const columns = [
@@ -180,7 +173,7 @@ function IssueWizard({ issuer, type, borrowers }: { issuer: Issuer; type: Creden
   </div>
 }
 
-function CredentialsPage({ credentials }: { credentials: Credential[] }) {
+function CredentialsPage({ credentials, onUpdated }: { credentials: IssuedCredentialMetadata[]; onUpdated: () => void }) {
   const columns = [
     { key: 'status' as const, label: 'Status', render: (row: (typeof rows)[number]) => <StatusBadge status={row.status} /> },
     { key: 'type' as const, label: 'Credential type' },
@@ -188,29 +181,28 @@ function CredentialsPage({ credentials }: { credentials: Credential[] }) {
     { key: 'issued' as const, label: 'Issued' },
     { key: 'validUntil' as const, label: 'Valid until' },
     { key: 'index' as const, label: 'Status index', render: (row: (typeof rows)[number]) => <span className="font-mono">{row.index}</span> },
-    { key: 'id' as const, label: 'Action', render: (row: (typeof rows)[number]) => row.status === 'active' ? <ConfirmDialog title="Revoke this credential?" description="Any lender checking this proof will reject it. The credential remains in the borrower wallet but its status index will be marked revoked and a new status root will be published on-chain." confirmLabel="Revoke credential" trigger={<Button size="xs" variant="destructive">Revoke</Button>} onConfirm={() => { void revokeCredential(row.id).then(() => toast.success('Credential revoked and status root updated')) }} /> : <span className="text-xs text-muted-foreground">No action</span> },
+    { key: 'id' as const, label: 'Action', render: (row: (typeof rows)[number]) => row.status === 'active' ? <ConfirmDialog title="Revoke this credential?" description="Any lender checking this proof will reject it. The credential remains in the borrower wallet but its status index will be marked revoked and a new status root will be published on-chain." confirmLabel="Revoke credential" trigger={<Button size="xs" variant="destructive">Revoke</Button>} onConfirm={() => { void revokeCredential(row.id).then(() => { toast.success('Credential revoked and status root updated'); onUpdated() }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Credential revocation failed.')) }} /> : <span className="text-xs text-muted-foreground">No action</span> },
   ]
-  const rows = credentials.map((credential) => ({ id: credential.id, status: credential.status, type: credentialNames[credential.type], subject: displayAliasFromId(credential.subjectId), issued: formatDate(credential.issuedAt), validUntil: formatDate(credential.validUntil), index: credential.statusListIndex }))
+  const rows = credentials.map((credential) => ({ id: credential.id, status: credential.status, type: credentialNames[credential.type], subject: credential.subjectAlias, issued: formatDate(credential.issuedAt), validUntil: formatDate(credential.validUntil), index: credential.statusListIndex }))
   return <Card><CardHeader><SectionHeading title="Credential registry" description="Revoke actions immediately update the borrower wallet, issuer status bitmap, and Explorer event feed." /></CardHeader><CardContent><DataTable rows={rows} columns={columns} pageSize={10} /></CardContent></Card>
 }
 
-function StatusListPage({ issuer, credentials, list }: { issuer: Issuer; credentials: Credential[]; list?: ReturnType<typeof useDemoStore.getState>['statusLists'][number] }) {
+function StatusListPage({ issuer, credentials, list }: { issuer: Issuer; credentials: IssuedCredentialMetadata[]; list?: StatusList }) {
   const bits = list?.bits ?? Array.from({ length: 256 }, () => 0)
   const revokedIndices = list?.revokedIndices ?? []
   const revoked = credentials.filter((credential) => credential.status === 'revoked')
-  return <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]"><Card><CardHeader><CardTitle className="text-sm">256-bit credential status list</CardTitle><CardDescription>Hover any cell to inspect its status-list index. Red cells are revoked proofs.</CardDescription></CardHeader><CardContent className="grid gap-5"><BitmapGrid bits={bits} label={`${issuer.name} status list`} /><div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground"><span className="flex items-center gap-2"><span className="size-2.5 rounded-[3px] bg-success/60" />Active</span><span className="flex items-center gap-2"><span className="size-2.5 rounded-[3px] bg-danger" />Revoked</span><span>{revokedIndices.length} revoked indices</span></div><HashChip value={list?.listHash ?? '0x000000000000…0000'} label="List hash" /></CardContent></Card><div className="grid content-start gap-4"><Card><CardHeader><CardTitle className="text-sm">Latest on-chain root</CardTitle><CardDescription>Status roots are mock receipts on Base Sepolia.</CardDescription></CardHeader><CardContent className="grid gap-4"><TxChip value={list?.lastOnChainRootTx ?? 'No root published'} /><div className="rounded-lg border border-chain/20 bg-chain/[0.05] p-3 text-xs text-chain">{revoked.length ? 'Status root published on-chain' : 'The next revocation will publish a new status root on-chain.'}</div></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Revoked credentials</CardTitle></CardHeader><CardContent className="grid gap-2">{revoked.length ? revoked.map((credential) => <div key={credential.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs"><span>{displayAliasFromId(credential.subjectId)} · index {credential.statusListIndex}</span><StatusBadge status="revoked" /></div>) : <EmptyState title="No revoked credentials" description="Revoking a proof updates the red index cells and publishes a new list root." />}</CardContent></Card></div></div>
+  return <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]"><Card><CardHeader><CardTitle className="text-sm">256-bit credential status list</CardTitle><CardDescription>Hover any cell to inspect its status-list index. Red cells are revoked proofs.</CardDescription></CardHeader><CardContent className="grid gap-5"><BitmapGrid bits={bits} label={`${issuer.name} status list`} /><div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground"><span className="flex items-center gap-2"><span className="size-2.5 rounded-[3px] bg-success/60" />Active</span><span className="flex items-center gap-2"><span className="size-2.5 rounded-[3px] bg-danger" />Revoked</span><span>{revokedIndices.length} revoked indices</span></div><HashChip value={list?.listHash ?? '0x000000000000…0000'} label="List hash" /></CardContent></Card><div className="grid content-start gap-4"><Card><CardHeader><CardTitle className="text-sm">Latest on-chain root</CardTitle><CardDescription>Status roots are mock receipts on Base Sepolia.</CardDescription></CardHeader><CardContent className="grid gap-4"><TxChip value={list?.lastOnChainRootTx ?? 'No root published'} /><div className="rounded-lg border border-chain/20 bg-chain/[0.05] p-3 text-xs text-chain">{revoked.length ? 'Status root published on-chain' : 'The next revocation will publish a new status root on-chain.'}</div></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Revoked credentials</CardTitle></CardHeader><CardContent className="grid gap-2">{revoked.length ? revoked.map((credential) => <div key={credential.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs"><span>{credential.subjectAlias} · index {credential.statusListIndex}</span><StatusBadge status="revoked" /></div>) : <EmptyState title="No revoked credentials" description="Revoking a proof updates the red index cells and publishes a new list root." />}</CardContent></Card></div></div>
 }
 
-function KeysPage({ issuer }: { issuer: Issuer }) {
-  const rotateIssuerKey = useDemoStore((state) => state.rotateIssuerKey)
+function KeysPage({ issuer, onUpdated }: { issuer: Issuer; onUpdated: () => void }) {
   const didDocument = { '@context': ['https://www.w3.org/ns/did/v1'], id: issuer.did, verificationMethod: [{ id: `${issuer.did}#signing-key-1`, type: 'Ed25519VerificationKey2020', controller: issuer.did, publicKeyMultibase: issuer.keyHash }], authentication: [`${issuer.did}#signing-key-1`], assertionMethod: [`${issuer.did}#signing-key-1`], service: [{ id: `${issuer.did}#registry`, type: 'SanadTrustRegistry', serviceEndpoint: 'https://registry.sanad.demo/issuers' }] }
-  return <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]"><Card><CardHeader><CardTitle className="text-sm">Issuer DID document</CardTitle><CardDescription>Public verification metadata only; no private signing key is shown.</CardDescription></CardHeader><CardContent><JsonViewer value={didDocument} /></CardContent></Card><div className="grid content-start gap-4"><Card><CardHeader><CardTitle className="text-sm">Signing key</CardTitle></CardHeader><CardContent className="grid gap-3"><HashChip value={issuer.keyHash} label="Key hash" /><div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">Registry status</span><StatusBadge status={issuer.registryStatus} /></div><ConfirmDialog title="Rotate this issuer key?" description="The mock key hash will change and a registry event will be published. Existing credentials will still be represented as issued with the previous key in this demo." confirmLabel="Rotate mock key" trigger={<Button variant="outline"><LockKeyhole data-icon="inline-start" />Rotate key</Button>} onConfirm={() => { rotateIssuerKey(issuer.id); toast.success('Issuer key hash rotated and registry event recorded.') }} /><p className="text-[11px] text-muted-foreground">This demo rotates only the public key hash; no private signing key is stored or exported.</p></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Credential schemas</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">{issuer.schemas.map((schema) => <Badge key={schema} variant="secondary" className="font-mono text-[10px]">{schema}</Badge>)}</CardContent></Card></div></div>
+  return <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]"><Card><CardHeader><CardTitle className="text-sm">Issuer DID document</CardTitle><CardDescription>Public verification metadata only; no private signing key is shown.</CardDescription></CardHeader><CardContent><JsonViewer value={didDocument} /></CardContent></Card><div className="grid content-start gap-4"><Card><CardHeader><CardTitle className="text-sm">Signing key</CardTitle></CardHeader><CardContent className="grid gap-3"><HashChip value={issuer.keyHash} label="Key hash" /><div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">Registry status</span><StatusBadge status={issuer.registryStatus} /></div><ConfirmDialog title="Rotate this issuer key?" description="The mock key hash will change and a registry event will be published. Existing credentials will still be represented as issued with the previous key in this demo." confirmLabel="Rotate mock key" trigger={<Button variant="outline"><LockKeyhole data-icon="inline-start" />Rotate key</Button>} onConfirm={() => { void rotateIssuerKey(issuer.id).then(() => { toast.success('Issuer key hash rotated and registry event recorded.'); onUpdated() }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Issuer key rotation failed.')) }} /><p className="text-[11px] text-muted-foreground">This demo rotates only the public key hash; no private signing key is stored or exported.</p></CardContent></Card><Card><CardHeader><CardTitle className="text-sm">Credential schemas</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">{issuer.schemas.map((schema) => <Badge key={schema} variant="secondary" className="font-mono text-[10px]">{schema}</Badge>)}</CardContent></Card></div></div>
 }
 
-function ActivityPage({ issuer, credentials, activity, chainEvents }: { issuer: Issuer; credentials: Credential[]; activity: ReturnType<typeof useDemoStore.getState>['activity']; chainEvents: ReturnType<typeof useDemoStore.getState>['chainEvents'] }) {
+function ActivityPage({ issuer, credentials, activity, chainEvents }: { issuer: Issuer; credentials: IssuedCredentialMetadata[]; activity: ActivityEntry[]; chainEvents: ChainEvent[] }) {
   const issuerIds = new Set(credentials.map((credential) => credential.id))
-  const eventRows = credentials.map((credential) => ({ id: `credential-${credential.id}`, timestamp: credential.status === 'revoked' ? activity.find((item) => item.credentialId === credential.id && item.type === 'credential_revoked')?.timestamp ?? credential.issuedAt : credential.issuedAt, event: credential.status === 'revoked' ? 'Credential revoked' : 'Credential issued', subject: displayAliasFromId(credential.subjectId), detail: `${credentialNames[credential.type]} · status index ${credential.statusListIndex}`, status: credential.status }))
-  const activityRows = activity.filter((item) => item.credentialId && issuerIds.has(item.credentialId)).map((item) => ({ id: item.id, timestamp: item.timestamp, event: item.type?.replaceAll('_', ' ') ?? 'Credential activity', subject: displayAliasFromId(credentials.find((credential) => credential.id === item.credentialId)?.subjectId ?? 'unknown'), detail: item.description ?? 'Issuer credential event', status: item.type === 'credential_revoked' ? 'revoked' : 'active' }))
+  const eventRows = credentials.map((credential) => ({ id: `credential-${credential.id}`, timestamp: credential.status === 'revoked' ? activity.find((item) => item.credentialId === credential.id && item.type === 'credential_revoked')?.timestamp ?? credential.issuedAt : credential.issuedAt, event: credential.status === 'revoked' ? 'Credential revoked' : 'Credential issued', subject: credential.subjectAlias, detail: `${credentialNames[credential.type]} · status index ${credential.statusListIndex}`, status: credential.status }))
+  const activityRows = activity.filter((item) => item.credentialId && issuerIds.has(item.credentialId)).map((item) => ({ id: item.id, timestamp: item.timestamp, event: item.type?.replaceAll('_', ' ') ?? 'Credential activity', subject: credentials.find((credential) => credential.id === item.credentialId)?.subjectAlias ?? 'Unknown subject', detail: item.description ?? 'Issuer credential event', status: item.type === 'credential_revoked' ? 'revoked' : 'active' }))
   const unique = new Map([...eventRows, ...activityRows].map((row) => [row.id, row]))
   const rows = Array.from(unique.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp))
   const columns = [{ key: 'event' as const, label: 'Event' }, { key: 'subject' as const, label: 'Subject' }, { key: 'detail' as const, label: 'Details' }, { key: 'timestamp' as const, label: 'Timestamp', render: (row: (typeof rows)[number]) => formatDate(row.timestamp, 'd MMM yyyy, HH:mm') }, { key: 'status' as const, label: 'Status', render: (row: (typeof rows)[number]) => <StatusBadge status={row.status} /> }]

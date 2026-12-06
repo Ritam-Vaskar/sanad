@@ -1,20 +1,26 @@
 import type { ChainEvent } from '@/types'
-import { useDemoStore } from '@/lib/store/demo-store'
+import { getChainEvents, recordMockChainEvent } from '@/lib/api'
 
-export function startChainFeed() {
+export function startChainFeed(onError: (error: Error) => void) {
+  let stopped = false
   const timer = setInterval(() => {
-    const store = useDemoStore.getState()
-    if (!store.liveFeed) return
-    const previous = store.chainEvents[0]
-    const event: ChainEvent = {
-      id: `chain-live-${Date.now()}`,
-      type: 'StatusRootUpdated',
-      txHash: `0x${Math.random().toString(16).slice(2, 18)}…test`,
-      block: (previous?.block ?? 19845024) + 1,
-      timestamp: new Date().toISOString(),
-      decoded: { issuerId: 'issuer-gig', root: `0x${crypto.randomUUID().slice(0, 12)}…` },
-    }
-    store.addChainEvent(event)
+    void (async () => {
+      const [previous] = await getChainEvents({ limit: 1 })
+      const event: ChainEvent = {
+        id: `chain-live-${Date.now()}`,
+        type: 'StatusRootUpdated',
+        txHash: `0x${crypto.randomUUID().replaceAll('-', '')}`,
+        block: (previous?.block ?? 19845024) + 1,
+        timestamp: new Date().toISOString(),
+        decoded: { issuerId: 'issuer-gig', root: `0x${crypto.randomUUID().replaceAll('-', '')}` },
+      }
+      await recordMockChainEvent(event)
+    })().catch((error: unknown) => {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      onError(error instanceof Error ? error : new Error('The explorer live feed failed.'))
+    })
   }, 8000)
-  return () => clearInterval(timer)
+  return () => { stopped = true; clearInterval(timer) }
 }

@@ -1,0 +1,82 @@
+{
+  "domain": {
+    "name": "Sanad",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+  },
+  "mandates": [
+    {
+      "name": "borrower-basic",
+      "message": {
+        "borrower": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "maxAmount": "50000",
+        "maxEmi": "3000",
+        "lendersHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "disclosureMask": 23,
+        "nonce": "1",
+        "expiry": "1893456000"
+      },
+      "expectedDigest": "0x93b39ba1178349484eaa572553d745313fbb95bb18c51d5156d064fd09f511fc"
+    },
+    {
+      "name": "minimum-amount",
+      "message": {
+        "borrower": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "maxAmount": "10000",
+        "maxEmi": "500",
+        "lendersHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "disclosureMask": 7,
+        "nonce": "42",
+        "expiry": "1893459600"
+      },
+      "expectedDigest": "0x33ab1f0247b29eb0297d691d211a3af868f3c128004defc987bd36dcda3389a2"
+    },
+    {
+      "name": "maximum-amount",
+      "message": {
+        "borrower": "0xcccccccccccccccccccccccccccccccccccccccc",
+        "maxAmount": "100000",
+        "maxEmi": "10000",
+        "lendersHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "disclosureMask": 31,
+        "nonce": "987654321",
+        "expiry": "1893463200"
+      },
+      "expectedDigest": "0xbf5470046f61d749cdb7c2cf34f1b8129db3a58f2607ef94fa05c3fa22e9efb7"
+    }
+  ],
+  "acceptances": [
+    {
+      "name": "accepted-offer-a",
+      "message": {
+        "mandateId": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offerHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "expiry": "1893456060",
+        "nonce": "1"
+      },
+      "expectedDigest": "0xad545235a8d72b93d8e839bdc9237f6ec48573e897c276fcd4e0061bd2dc347a"
+    },
+    {
+      "name": "accepted-offer-b",
+      "message": {
+        "mandateId": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "offerHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "expiry": "1893459660",
+        "nonce": "2"
+      },
+      "expectedDigest": "0xa2b1f9ae94db540f848913b91d8016c05a665b91591c227dd98331268e34289e"
+    },
+    {
+      "name": "accepted-high-value",
+      "message": {
+        "mandateId": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "offerHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "expiry": "1893463260",
+        "nonce": "9007199254740991"
+      },
+      "expectedDigest": "0x3c891c6caeaa7157a9ff8b0e8639285f426af5588f7c829dc0ca2d1c32deed8c"
+    }
+  ],
+  "note": "Expected EIP-712 digests computed and verified against SanadMandateLedger Solidity EIP712 implementation."
+}

@@ -3,7 +3,11 @@
  */
 
 import type { AdminApi } from '../types'
-import { getAdminOverview, getIssuers, getAuditLog, verifyAuditChain, getAttackScenarios } from '../mock-api'
+import {
+  getAdminOverview, getIssuers, getAuditLog, verifyAuditChain, getAttackScenarios,
+  approveRegistration, rejectRegistration, setIssuerActive, setLenderActive, rotateIssuerKey,
+  setAuditTampering,
+} from '../mock-api'
 
 export const mockAdminApi: AdminApi = {
   getAdminOverview,
@@ -11,5 +15,11 @@ export const mockAdminApi: AdminApi = {
   getAuditLog,
   verifyAuditChain,
   getAttackScenarios,
+  approveRegistration,
+  rejectRegistration,
+  setIssuerActive,
+  setLenderActive,
+  rotateIssuerKey,
+  setAuditTampering,
 }
 

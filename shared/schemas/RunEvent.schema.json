@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RunEvent",
+  "title": "Run event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["offsetSeconds", "type", "title"],
+  "properties": {
+    "offsetSeconds": { "type": "number", "minimum": 0 },
+    "type": {
+      "type": "string",
+      "enum": ["intent", "validate", "mandate", "discover", "check", "request", "claims", "proof", "verify", "offer", "compare", "decision", "blocked", "rejected", "complete", "presentation_request"]
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "detail": { "type": "string" },
+    "lenderId": { "type": "string" },
+    "pepRule": { "type": "string" },
+    "decision": { "type": "string", "enum": ["allow", "deny"] },
+    "claims": { "type": "array", "items": { "type": "string" } },
+    "presentationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["credentialId", "requestedClaims", "nonce", "aud"],
+      "properties": {
+        "credentialId": { "type": "string", "minLength": 1 },
+        "requestedClaims": { "type": "array", "items": { "type": "string" } },
+        "nonce": { "type": "string", "minLength": 1 },
+        "aud": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

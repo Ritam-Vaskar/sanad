@@ -3,13 +3,16 @@
  * Calls the credential service at NEXT_PUBLIC_CREDENTIAL_URL.
  */
 
-import type { Credential, StatusList } from '@/types'
+import type { ActivityEntry, Borrower, Credential, IssuedCredentialMetadata, StatusList } from '@/types'
 import type { CredentialApi } from '../types'
 import type { HttpClient } from '../http'
 import {
   credentialResponseSchema,
   revokeResponseSchema,
   statusListResponseSchema,
+  borrowerListResponseSchema,
+  issuerCredentialMetadataResponseSchema,
+  activityListResponseSchema,
 } from '@/lib/schemas'
 
 export function createLiveCredentialApi(http: HttpClient): CredentialApi {
@@ -33,6 +36,22 @@ export function createLiveCredentialApi(http: HttpClient): CredentialApi {
         : `/status/${issuerId}/default`
       return http.get<StatusList | null>(path, {
         schema: statusListResponseSchema,
+      })
+    },
+
+    async getIssuerSubjects() {
+      return http.get<Borrower[]>('/issuer/subjects', { schema: borrowerListResponseSchema })
+    },
+
+    async getIssuedCredentials(issuerId) {
+      return http.get<IssuedCredentialMetadata[]>(`/issuers/${encodeURIComponent(issuerId)}/issued`, {
+        schema: issuerCredentialMetadataResponseSchema.array(),
+      })
+    },
+
+    async getIssuerActivity(issuerId) {
+      return http.get<ActivityEntry[]>(`/issuers/${encodeURIComponent(issuerId)}/activity`, {
+        schema: activityListResponseSchema,
       })
     },
   }

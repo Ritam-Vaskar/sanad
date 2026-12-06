@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Check, ShieldCheck, Sparkles } from 'lucide-react'
-import { getBorrowers, getCredentials, getIssuers, getOffers, getLenderRequests, getActivity, getStatusList } from '@/lib/api'
+import { getProfiles, getCredentials, getIssuers, getOffers, getLenderRequests, getActivity, getStatusList } from '@/lib/api'
 import { formatINR } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -23,7 +23,7 @@ const sampleSteps: RunStep[] = [
 export function ComponentGallery() {
   const samples = useQuery({
     queryKey: ['design-gallery'], queryFn: async () => {
-      const [borrowers, issuers, credentials, offers, requests, activity, statusList] = await Promise.all([getBorrowers(), getIssuers(), getCredentials('rahul-das'), getOffers('run-rahul'), getLenderRequests('lender-a'), getActivity('rahul-das'), getStatusList('issuer-gig')])
+      const [borrowers, issuers, credentials, offers, requests, activity, statusList] = await Promise.all([getProfiles(), getIssuers(), getCredentials('rahul-das'), getOffers('run-rahul'), getLenderRequests('lender-a'), getActivity('rahul-das'), getStatusList('issuer-gig')])
       return { borrowers, issuers, credentials, offers, requests, activity, statusList }
     }
   })

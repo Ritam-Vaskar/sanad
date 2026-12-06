@@ -11,7 +11,7 @@ import { z } from 'zod'
 
 export const runEventSchema = z.object({
   /** Seconds from run start when this event fires. */
-  offsetSeconds: z.number(),
+  offsetSeconds: z.number().nonnegative(),
   /** Event category. */
   type: z.enum([
     'intent', 'validate', 'mandate', 'discover', 'check',
@@ -20,7 +20,7 @@ export const runEventSchema = z.object({
     'presentation_request',
   ]),
   /** Short human-readable title. */
-  title: z.string(),
+  title: z.string().min(1),
   /** Longer detail text. */
   detail: z.string().optional(),
   /** Lender this step concerns. */
@@ -37,13 +37,13 @@ export const runEventSchema = z.object({
    */
   presentationRequest: z
     .object({
-      credentialId: z.string(),
+      credentialId: z.string().min(1),
       requestedClaims: z.array(z.string()),
-      nonce: z.string(),
-      aud: z.string(),
-    })
+      nonce: z.string().min(1),
+      aud: z.string().min(1),
+    }).strict()
     .optional(),
-})
+}).strict()
 
 export type RunEvent = z.infer<typeof runEventSchema>
 
@@ -62,5 +62,6 @@ export interface RunEventsSource {
     runId: string,
     onEvent: (event: RunEvent) => void,
     onComplete?: () => void,
+    onError?: (error: Error) => void,
   ): () => void
 }

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, KeyRound, LockKeyhole, Plus, ShieldCheck, Sparkles } from 'lucide-react'
 import type { Borrower, Credential, Issuer, Mandate } from '@/types'
 import { issueCredential, revokeCredential } from '@/lib/api'
@@ -16,11 +17,10 @@ import { toast } from 'sonner'
 import { BorrowerEmpty, ProofCard, ValueChip } from './borrower-ui'
 import { t, type BorrowerLanguage } from './copy'
 
-export function OnboardingFlow() {
+export function OnboardingFlow({ borrower }: { borrower: Borrower | null }) {
   const router = useRouter()
   const wallet = useWallet()
   const created = useDemoStore((state) => state.walletCreated)
-  const walletVault = useDemoStore((state) => state.walletVault)
   const language = useDemoStore((state) => state.language)
   const [step, setStep] = useState(0)
   const [justCreated, setJustCreated] = useState(false)
@@ -29,10 +29,7 @@ export function OnboardingFlow() {
   const [walletError, setWalletError] = useState('')
   const [walletBusy, setWalletBusy] = useState(false)
   const strength = passphrase.length < 6 ? 0 : passphrase.length < 10 ? 1 : /[A-Z]/.test(passphrase) && /[0-9]/.test(passphrase) ? 3 : 2
-  const shortId = useDemoStore((state) => {
-    const borrower = state.borrowers.find((item) => item.id === state.personaId)
-    return borrower ? `SND-${borrower.ethAddress.slice(2, 6).toUpperCase()}-${borrower.ethAddress.slice(-4).toUpperCase()}` : 'SND-7C65-976F'
-  })
+  const shortId = borrower ? `SND-${borrower.ethAddress.slice(2, 6).toUpperCase()}-${borrower.ethAddress.slice(-4).toUpperCase()}` : 'SND-ID'
 
   async function createSanadId() {
     if (walletBusy || passphrase.trim().length < 6 || confirm !== passphrase) return
@@ -72,12 +69,14 @@ export function OnboardingFlow() {
 
 export function BorrowerPassport({ borrower, credentials, issuers, mandates, language, showTechnical }: { borrower: Borrower; credentials: Credential[]; issuers: Issuer[]; mandates: Mandate[]; language: BorrowerLanguage; showTechnical: boolean }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const verified = credentials.filter((item) => item.status === 'active')
   const activePermissions = mandates.filter((item) => item.status === 'active')
   const hasIncomeProof = credentials.some((item) => item.type === 'GigIncomeCredential' && item.status === 'active')
   const renew = async () => {
     try {
       await issueCredential('KycCredential', borrower.id)
+      await queryClient.invalidateQueries({ queryKey: ['borrower-app', borrower.id] })
       toast.success('Your identity proof is renewed.')
     } catch {
       toast.error('Could not renew your proof. Try again.')
@@ -86,6 +85,7 @@ export function BorrowerPassport({ borrower, credentials, issuers, mandates, lan
   async function revoke(id: string) {
     try {
       await revokeCredential(id)
+      await queryClient.invalidateQueries({ queryKey: ['borrower-app', borrower.id] })
       toast.success('Proof revoked. The issuer status list and Explorer have been updated.')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not revoke this proof.')

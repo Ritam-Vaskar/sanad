@@ -15,10 +15,10 @@ import { runEventSchema } from './types'
 
 const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL ?? ''
 
-/** Lazily-imported wallet so we avoid a circular import at module level. */
+/** Lazily-imported provider so SSE uses the same wallet seam as the UI. */
 async function getWallet() {
-  const { mockWallet } = await import('@/lib/wallet/mock')
-  return mockWallet
+  const { getWalletProvider } = await import('@/lib/wallet/use-wallet')
+  return getWalletProvider()
 }
 
 export class SseRunEvents implements RunEventsSource {
@@ -26,6 +26,7 @@ export class SseRunEvents implements RunEventsSource {
     runId: string,
     onEvent: (event: RunEvent) => void,
     onComplete?: () => void,
+    onError?: (error: Error) => void,
   ): () => void {
     if (!CORE_URL) {
       throw new Error(
@@ -40,14 +41,16 @@ export class SseRunEvents implements RunEventsSource {
       let raw: unknown
       try {
         raw = JSON.parse(msg.data as string)
-      } catch {
-        console.warn('[SseRunEvents] non-JSON message', msg.data)
+      } catch (error) {
+        es.close()
+        onError?.(error instanceof Error ? error : new Error('The run stream returned invalid JSON.'))
         return
       }
 
       const result = runEventSchema.safeParse(raw)
       if (!result.success) {
-        console.warn('[SseRunEvents] schema mismatch', result.error.flatten())
+        es.close()
+        onError?.(new Error(`Run event did not match the protocol schema: ${result.error.issues[0]?.message ?? 'invalid event'}`))
         return
       }
 
@@ -64,8 +67,9 @@ export class SseRunEvents implements RunEventsSource {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ presentation, nonce }),
             })
-          } catch (err) {
-            console.error('[SseRunEvents] presentation flow failed', err)
+          } catch (error) {
+            es.close()
+            onError?.(error instanceof Error ? error : new Error('The wallet presentation could not be completed.'))
           }
         })()
         return
@@ -79,9 +83,9 @@ export class SseRunEvents implements RunEventsSource {
       }
     }
 
-    es.onerror = (err) => {
-      console.error('[SseRunEvents] EventSource error', err)
+    es.onerror = () => {
       es.close()
+      onError?.(new Error('The live run event stream disconnected.'))
     }
 
     return () => es.close()

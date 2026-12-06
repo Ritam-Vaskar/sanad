@@ -1,12 +1,20 @@
-import type { AgentRun, ChainEvent, Credential, Mandate, Offer } from '@/types'
+import type { AgentRun, ChainEvent, Credential, IssuedCredentialMetadata, Mandate, Offer } from '@/types'
 import { useDemoStore } from '@/lib/store/demo-store'
 import { z } from 'zod'
 import { formatINR } from '@/lib/format'
-import { mandateSigningMessage, offerAcceptanceMessage, verifyWalletMessage } from '@/lib/crypto/wallet'
+import { mandateSigningMessage, verifyWalletMessage } from '@/lib/crypto/wallet'
+import type { SignedAcceptance } from '@/lib/protocol/types'
+import { canonicalTypedData } from '@/lib/protocol/typed-data'
+import { asHexBytes32, mockBytes32, validateAcceptance } from '@/lib/protocol/acceptance'
+import { asHexAddress } from '@/lib/protocol/typed-data'
+import { protocolViolation } from '@/lib/protocol/rules'
+import { validateMandateInput } from '@/lib/protocol/mandate'
+import { signedAcceptanceSchema } from '@/lib/schemas'
 
 const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 601)))
 const makeHash = () => `0x${Math.random().toString(16).slice(2, 18)}…${Math.random().toString(16).slice(2, 6)}`
 const proposalInput = z.string().trim().min(1).max(500)
+const usedAcceptanceNonces = new Set<string>()
 
 // Replaces POST /issue/:type.
 export async function issueCredential(type: Credential['type'], subjectId: string, selectedIssuerId?: string) {
@@ -67,25 +75,20 @@ export async function proposeMandate(text: string) {
 
 // Replaces POST /mandates.
 export async function createMandate(input: Omit<Mandate, 'id' | 'mandateHash' | 'txHash' | 'status'> & { signature: string }) {
-  if (input.maxAmount > 100000 || input.maxAmount <= 0) throw new Error('The requested amount is outside the demo limit.')
-  if (input.maxEmi <= 0 || input.maxEmi > input.maxAmount) throw new Error('The EMI must be positive and no greater than the requested amount.')
-  if (input.disclosures.employerName || input.disclosures.rawStatements || input.disclosures.exactIncome) throw new Error('Protected information cannot be included in a permission.')
   const state = useDemoStore.getState()
-  if (!state.walletUnlocked || !state.walletVault || state.walletOwnerId !== input.borrowerId) throw new Error('Unlock the matching borrower wallet before signing a permission.')
-  if (Date.parse(input.expiresAt) <= Date.now()) throw new Error('A permission must expire in the future.')
-  if (!input.allowedLenders.length || input.allowedLenders.length > 2 || input.allowedLenders.some((id) => !state.lenders.some((lender) => lender.id === id && lender.status === 'active'))) {
-    throw new Error('Choose up to two active lenders for this permission.')
-  }
+  validateMandateInput(input, state.lenders)
+  if (!input.allowedLenders.length || input.allowedLenders.length > 2) throw protocolViolation('lender_not_registered')
+  if (!state.walletUnlocked || !state.walletVault || state.walletOwnerId !== input.borrowerId) throw protocolViolation('mandate_signature_invalid')
   const { signature, ...unsignedInput } = input
   const signatureValid = await verifyWalletMessage(mandateSigningMessage(unsignedInput), signature, state.walletVault.publicKey)
-  if (!signatureValid) throw new Error('The wallet signature could not be verified.')
+  if (!signatureValid) throw protocolViolation('mandate_signature_invalid')
   await delay()
   const mandate: Mandate = { ...unsignedInput, id: `mandate-${Date.now()}`, status: 'active', mandateHash: makeHash(), txHash: makeHash() }
   state.addMandate(mandate)
   state.addActivity({ id: `permission-event-${Date.now()}`, type: 'permission_created', mandateId: mandate.id, timestamp: new Date().toISOString(), description: 'Borrower signed a limited permission' })
   const block = state.admin.chainStatus.blockHeight + 1
   const timestamp = new Date().toISOString()
-  state.addChainEvent({ id: `chain-mandate-${Date.now()}`, type: 'MandateCreated', txHash: mandate.txHash, block, timestamp, decoded: { mandateId: mandate.id, mandateHash: mandate.mandateHash } })
+  state.addChainEvent({ id: `chain-mandate-${Date.now()}`, type: 'MandateCreated', txHash: mandate.txHash, block, timestamp, decoded: { mandateId: mandate.mandateHash, mandateHash: mandate.mandateHash } })
   useDemoStore.setState((current) => ({ admin: { ...current.admin, chainStatus: { ...current.admin.chainStatus, blockHeight: block, dailyTransactionsUsed: current.admin.chainStatus.dailyTransactionsUsed + 1 } } }))
   return mandate
 }
@@ -105,7 +108,7 @@ export async function revokeMandate(id: string) {
   const block = useDemoStore.getState().admin.chainStatus.blockHeight + 1
   const txHash = makeHash()
   state.addActivity({ id: `permission-revoked-${Date.now()}`, type: 'permission_revoked', mandateId: id, timestamp, description: 'Borrower revoked this permission' })
-  state.addChainEvent({ id: `chain-revoke-${Date.now()}`, type: 'MandateRevoked', txHash, block, timestamp, decoded: { mandateId: id } })
+  state.addChainEvent({ id: `chain-revoke-${Date.now()}`, type: 'MandateRevoked', txHash, block, timestamp, decoded: { mandateId: mandate.mandateHash } })
   useDemoStore.setState((current) => ({ admin: { ...current.admin, chainStatus: { ...current.admin.chainStatus, blockHeight: block, dailyTransactionsUsed: current.admin.chainStatus.dailyTransactionsUsed + 1 } } }))
   await delay()
   return { id, status: 'revoked' as const }
@@ -116,11 +119,13 @@ export async function startRun(mandateId: string) {
   await delay()
   const state = useDemoStore.getState()
   const mandate = state.mandates.find((item) => item.id === mandateId)
-  if (mandate?.borrowerId !== state.personaId) throw new Error('This permission does not belong to the selected borrower.')
+  if (mandate?.borrowerId !== state.personaId) throw protocolViolation('mandate_missing')
   const templateRun = state.runs.find((item) => item.borrowerId === state.personaId) ?? state.runs[0]
-  if (!mandate || mandate.status !== 'active' || Date.parse(mandate.expiresAt) <= Date.now()) throw new Error('An active, unexpired permission is required to start this search.')
+  if (!mandate) throw protocolViolation('mandate_missing')
+  if (mandate.status !== 'active') throw protocolViolation('mandate_revoked')
+  if (Date.parse(mandate.expiresAt) <= Date.now()) throw protocolViolation('mandate_expired')
   if (mandate.allowedLenders.some((lenderId) => !state.lenders.some((lender) => lender.id === lenderId && lender.status === 'active'))) {
-    throw new Error('A lender in this permission is no longer active.')
+    throw protocolViolation('lender_inactive')
   }
   if (!templateRun) throw new Error('A loan search is not available for this borrower.')
   const startedAt = Date.now()
@@ -192,19 +197,75 @@ export async function subscribeRun(runId: string) {
   return useDemoStore.getState().runs.find((run) => run.id === runId) ?? null
 }
 
-// Replaces POST /runs/:id/accept.
-export async function acceptOffer(runId: string, offerId: string, signature: string) {
+export async function getRunEvents(runId: string) {
   await delay()
+  return useDemoStore.getState().runEvents[runId] ?? []
+}
+
+export async function recordRunEvent(runId: string, event: import('@/types').RunStep) {
+  const state = useDemoStore.getState()
+  const run = state.runs.find((item) => item.id === runId)
+  if (!run) throw new Error(`Run ${runId} was not found.`)
+  state.appendRunEvent(runId, event)
+  if (event.type === 'proof' && event.lenderId) {
+    const mandate = state.mandates.find((item) => item.id === run.mandateId)
+    if (!mandate) throw new Error(`Mandate for run ${runId} was not found.`)
+    const categories = (event.claims ?? []).map((claim) => claim.toLowerCase().includes('kyc') ? 'kycStatus' : claim.toLowerCase().includes('income') ? 'incomeThreshold' : claim.toLowerCase().includes('cashflow') ? 'cashflowStability' : 'ageOver21')
+    await addMockReceipt({ mandateId: mandate.id, lenderId: event.lenderId, categories, requestId: `req-${runId}-${event.lenderId}` })
+  }
+}
+
+export async function setRunStatus(runId: string, status: string) {
+  await delay()
+  const state = useDemoStore.getState()
+  if (!state.runs.some((run) => run.id === runId)) throw new Error(`Run ${runId} was not found.`)
+  state.setRunStatus(runId, status)
+}
+
+// Replaces POST /runs/:id/accept.
+export async function acceptOffer(runId: string, offerId: string, signedAcceptance: SignedAcceptance) {
+  await delay()
+  const parsedAcceptance = signedAcceptanceSchema.parse(signedAcceptance)
+  signedAcceptance = {
+    ...parsedAcceptance,
+    typedData: {
+      ...parsedAcceptance.typedData,
+      domain: { ...parsedAcceptance.typedData.domain, verifyingContract: asHexAddress(parsedAcceptance.typedData.domain.verifyingContract) },
+      message: {
+        ...parsedAcceptance.typedData.message,
+        mandateId: asHexBytes32(parsedAcceptance.typedData.message.mandateId),
+        offerHash: asHexBytes32(parsedAcceptance.typedData.message.offerHash),
+      },
+    },
+    signer: asHexAddress(parsedAcceptance.signer),
+  }
   const state = useDemoStore.getState()
   const run = state.runs.find((item) => item.id === runId)
   const offer = state.offers.find((item) => item.id === offerId)
   if (!run || run.status === 'stopped' || run.status === 'rejected') throw new Error('This run is not eligible for offer acceptance.')
   if (!offer || offer.runId !== runId) throw new Error('Offer does not belong to this run.')
   if (!state.walletUnlocked || !state.walletVault || state.walletOwnerId !== run.borrowerId) throw new Error('Unlock the matching borrower wallet before accepting an offer.')
-  if (!await verifyWalletMessage(offerAcceptanceMessage(runId, offer), signature, state.walletVault.publicKey)) {
-    throw new Error('The borrower signature could not be verified.')
-  }
+  const mandate = state.mandates.find((item) => item.id === run.mandateId)
+  const borrower = state.borrowers.find((item) => item.id === run.borrowerId)
+  if (!mandate || !borrower) throw new Error('The borrower mandate could not be found.')
   if (offer.outcome === 'accepted') throw new Error('This offer has already been accepted.')
+  const { nonce } = validateAcceptance(signedAcceptance, {
+    borrowerAddress: borrower.ethAddress,
+    mandateId: mockBytes32(mandate.mandateHash),
+    mandateStatus: mandate.status,
+    mandateExpiresAt: mandate.expiresAt,
+    offerHash: mockBytes32(offer.offerHash),
+    offerRunId: offer.runId,
+    runId,
+    runStatus: run.status,
+    caller: 'human',
+    nowSeconds: Math.floor(Date.now() / 1000),
+    usedNonces: usedAcceptanceNonces,
+  })
+  if (!await verifyWalletMessage(canonicalTypedData(signedAcceptance.typedData), signedAcceptance.signature, state.walletVault.publicKey)) {
+    throw protocolViolation('signature_invalid')
+  }
+  usedAcceptanceNonces.add(nonce)
   state.acceptOffer(runId, offerId)
   const timestamp = new Date().toISOString()
   const block = useDemoStore.getState().admin.chainStatus.blockHeight + 1
@@ -241,8 +302,27 @@ export async function verifyAuditChain() {
 // Replaces chain RPC or indexer.
 export async function getChainEvents(filter?: { type?: string; limit?: number }) {
   await delay()
-  const events = useDemoStore.getState().chainEvents.filter((event) => !filter?.type || event.type === filter.type)
+  const { chainEvents, mandates } = useDemoStore.getState()
+  const mandateIds = new Map(mandates.map((mandate) => [mandate.id, mandate.mandateHash]))
+  const events = chainEvents
+    .filter((event) => !filter?.type || event.type === filter.type)
+    .map((event) => {
+      const decoded = { ...event.decoded }
+      const mandateId = decoded.mandateId
+      if (typeof mandateId === 'string') {
+        const mandateHash = mandateIds.get(mandateId)
+        if (mandateHash) decoded.mandateId = mandateHash
+        else if (!mandateId.startsWith('0x')) delete decoded.mandateId
+      }
+      delete decoded.requestId
+      return { ...event, decoded }
+    })
   return events.slice(0, filter?.limit ?? events.length)
+}
+
+export async function recordMockChainEvent(event: ChainEvent) {
+  await delay()
+  useDemoStore.getState().addChainEvent(event)
 }
 
 export async function addMockReceipt(input: { mandateId: string; lenderId: string; categories: string[]; requestId: string }) {
@@ -255,19 +335,19 @@ export async function addMockReceipt(input: { mandateId: string; lenderId: strin
   const block = state.admin.chainStatus.blockHeight + 1
   const receipt = { id: `receipt-${Date.now()}`, ...input, timestamp: new Date().toISOString(), commitmentHash: makeHash(), txHash: makeHash(), block }
   state.addActivity(receipt)
-  const event: ChainEvent = { id: `chain-${Date.now()}`, type: 'DisclosureRecorded', txHash: receipt.txHash, block: receipt.block, timestamp: receipt.timestamp, decoded: { requestId: receipt.requestId, commitmentHash: receipt.commitmentHash } }
+  const event: ChainEvent = { id: `chain-${Date.now()}`, type: 'DisclosureRecorded', txHash: receipt.txHash, block: receipt.block, timestamp: receipt.timestamp, decoded: { commitmentHash: receipt.commitmentHash } }
   state.addChainEvent(event)
   useDemoStore.setState((current) => ({ admin: { ...current.admin, chainStatus: { ...current.admin.chainStatus, blockHeight: block, dailyTransactionsUsed: current.admin.chainStatus.dailyTransactionsUsed + 1 } } }))
   return receipt
 }
 
-// Replaces GET /borrowers.
-export async function getBorrowers() { await delay(); return useDemoStore.getState().borrowers }
+// Replaces GET /profiles; contains only synthetic profile information.
+export async function getProfiles() { await delay(); return useDemoStore.getState().borrowers }
 
-// Replaces GET /borrowers/:id.
-export async function getBorrower(id: string) { await delay(); return useDemoStore.getState().borrowers.find((item) => item.id === id) ?? null }
+// Replaces GET /profiles/:id.
+export async function getProfile(id: string) { await delay(); return useDemoStore.getState().borrowers.find((item) => item.id === id) ?? null }
 
-// Replaces GET /borrowers/:id/credentials.
+// Credentials stay in the local browser wallet; this mock reads the wallet seed store.
 export async function getCredentials(borrowerId: string) { await delay(); return useDemoStore.getState().credentials.filter((item) => item.subjectId === borrowerId) }
 
 // Replaces GET /lenders.
@@ -276,11 +356,63 @@ export async function getLenders() { await delay(); return useDemoStore.getState
 // Replaces GET /issuers.
 export async function getIssuers() { await delay(); return useDemoStore.getState().issuers }
 
+export async function getIssuerSubjects() { await delay(); return useDemoStore.getState().borrowers }
+
+// Issuance logs expose metadata only, never credential claims.
+export async function getIssuedCredentials(issuerId: string): Promise<IssuedCredentialMetadata[]> {
+  await delay()
+  return useDemoStore.getState().credentials
+    .filter((credential) => credential.issuerId === issuerId)
+    .map((credential) => ({
+      id: credential.id,
+      issuerId: credential.issuerId,
+      type: credential.type,
+      subjectAlias: `Borrower #${credential.subjectId.toUpperCase().slice(0, 4)}`,
+      status: credential.status,
+      issuedAt: credential.issuedAt,
+      validUntil: credential.validUntil,
+      statusListIndex: credential.statusListIndex,
+    }))
+}
+
+export async function getIssuerActivity(issuerId: string) {
+  await delay()
+  const credentialIds = new Set(useDemoStore.getState().credentials
+    .filter((credential) => credential.issuerId === issuerId)
+    .map((credential) => credential.id))
+  return useDemoStore.getState().activity.filter((item) => item.credentialId && credentialIds.has(item.credentialId))
+}
+
 // Replaces GET /borrowers/:id/mandates.
 export async function getMandates(borrowerId: string) { await delay(); return useDemoStore.getState().mandates.filter((item) => item.borrowerId === borrowerId) }
 
 // Replaces GET /runs/:id/offers.
 export async function getOffers(runId: string) { await delay(); return useDemoStore.getState().offers.filter((item) => item.runId === runId) }
+
+export async function getPublicMandates() {
+  await delay()
+  return useDemoStore.getState().mandates.map(({ mandateHash, expiresAt, status, txHash }) => ({
+    id: mandateHash, mandateHash, expiresAt, status, txHash,
+  }))
+}
+
+export async function getPublicReceipts() {
+  await delay()
+  const state = useDemoStore.getState()
+  const mandateHashes = new Map(state.mandates.map((mandate) => [mandate.id, mandate.mandateHash]))
+  return state.activity
+    .filter((item) => item.commitmentHash && item.lenderId)
+    .map(({ id, lenderId, mandateId, requestId, timestamp, txHash, commitmentHash, block }) => ({
+      id,
+      lenderId,
+      mandateId: mandateId ? mandateHashes.get(mandateId) : undefined,
+      requestId,
+      timestamp,
+      txHash,
+      commitmentHash,
+      block,
+    }))
+}
 
 // Replaces GET /admin/overview.
 export async function getAdminOverview() { await delay(); return { ...useDemoStore.getState().admin, issuers: useDemoStore.getState().issuers, lenders: useDemoStore.getState().lenders } }
@@ -289,6 +421,81 @@ export async function getAdminOverview() { await delay(); return { ...useDemoSto
 export async function getPolicies(lenderId?: string) {
   await delay()
   return useDemoStore.getState().policies.filter((policy) => !lenderId || policy.lenderId === lenderId)
+}
+
+export async function getLenderOffers(lenderId: string) {
+  await delay()
+  return useDemoStore.getState().offers.filter((offer) => offer.lenderId === lenderId)
+}
+
+export async function getComplianceLog(lenderId: string) {
+  await delay()
+  return useDemoStore.getState().activity.filter((item) => item.lenderId === lenderId && item.requestId && item.categories)
+}
+
+export async function savePolicy(lenderId: string, values: { foirLimit?: number; feePercent?: number; minIncome?: number }) {
+  await delay()
+  const state = useDemoStore.getState()
+  if (!state.lenders.some((lender) => lender.id === lenderId)) throw new Error(`Lender ${lenderId} was not found.`)
+  if (!state.policies.some((policy) => policy.lenderId === lenderId)) throw new Error(`Policy for lender ${lenderId} was not found.`)
+  state.saveLenderPolicy(lenderId, values)
+}
+
+export async function saveSettings(lenderId: string, values: Parameters<ReturnType<typeof useDemoStore.getState>['updateLenderSettings']>[1]) {
+  await delay()
+  if (!useDemoStore.getState().lenders.some((lender) => lender.id === lenderId)) throw new Error(`Lender ${lenderId} was not found.`)
+  useDemoStore.getState().updateLenderSettings(lenderId, values)
+}
+
+export async function rotateApiKey(lenderId: string) {
+  await delay()
+  const state = useDemoStore.getState()
+  if (!state.lenders.some((lender) => lender.id === lenderId)) throw new Error(`Lender ${lenderId} was not found.`)
+  const suffix = Math.random().toString(16).slice(2, 6).toUpperCase()
+  state.updateLenderSettings(lenderId, { apiKeyMasked: `sk_sanad_••••••••${suffix}` })
+}
+
+export async function approveRegistration(id: string, kind: 'issuer' | 'lender') {
+  await delay()
+  const state = useDemoStore.getState()
+  const queue = kind === 'issuer' ? state.admin.queue.issuers : state.admin.queue.lenders
+  if (!queue.includes(id)) throw new Error(`Pending ${kind} registration ${id} was not found.`)
+  state.approveRegistration(id, kind)
+}
+
+export async function rejectRegistration(id: string, kind: 'issuer' | 'lender', reason: string) {
+  const trimmedReason = reason.trim()
+  if (!trimmedReason) throw new Error('A rejection reason is required.')
+  await delay()
+  const state = useDemoStore.getState()
+  const queue = kind === 'issuer' ? state.admin.queue.issuers : state.admin.queue.lenders
+  if (!queue.includes(id)) throw new Error(`Pending ${kind} registration ${id} was not found.`)
+  state.rejectRegistration(id, kind, trimmedReason)
+}
+
+export async function setIssuerActive(id: string, active: boolean) {
+  await delay()
+  const state = useDemoStore.getState()
+  if (!state.issuers.some((issuer) => issuer.id === id)) throw new Error(`Issuer ${id} was not found.`)
+  state.updateIssuerStatus(id, active ? 'active' : 'suspended')
+}
+
+export async function setLenderActive(id: string, active: boolean) {
+  await delay()
+  const state = useDemoStore.getState()
+  if (!state.lenders.some((lender) => lender.id === id)) throw new Error(`Lender ${id} was not found.`)
+  state.updateLenderStatus(id, active ? 'active' : 'suspended')
+}
+
+export async function rotateIssuerKey(id: string) {
+  await delay()
+  if (!useDemoStore.getState().issuers.some((issuer) => issuer.id === id)) throw new Error(`Issuer ${id} was not found.`)
+  useDemoStore.getState().rotateIssuerKey(id)
+}
+
+export async function setAuditTampering(enabled: boolean) {
+  await delay()
+  useDemoStore.getState().setSimulateTampering(enabled)
 }
 
 // Replaces GET /lab/attack-scenarios.

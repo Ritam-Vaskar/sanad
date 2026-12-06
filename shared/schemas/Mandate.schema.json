@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Mandate",
-  "title": "Mandate",
+  "title": "EIP-712 Mandate message",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "borrower", "amountMax", "currency", "allowedActions", "disclosureMask", "expiresAt"],
+  "required": ["borrower", "maxAmount", "maxEmi", "lendersHash", "disclosureMask", "nonce", "expiry"],
   "properties": {
-    "id": { "type": "string" },
-    "borrower": { "type": "string" },
-    "amountMax": { "type": "number", "minimum": 0 },
-    "currency": { "type": "string" },
-    "allowedActions": { "type": "array", "items": { "type": "string" } },
-    "disclosureMask": { "type": "array", "items": { "type": "string" } },
-    "expiresAt": { "type": "string", "format": "date-time" }
+    "borrower": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+    "maxAmount": { "type": "string", "pattern": "^[0-9]+$" },
+    "maxEmi": { "type": "string", "pattern": "^[0-9]+$" },
+    "lendersHash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "disclosureMask": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "nonce": { "type": "string", "pattern": "^[0-9]+$" },
+    "expiry": { "type": "string", "pattern": "^[0-9]+$" }
   }
 }

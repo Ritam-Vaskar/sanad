@@ -1,3 +1,5 @@
+import type { WalletVault } from '@/types'
+
 /**
  * WalletProvider interface — C6 seam.
  *
@@ -15,11 +17,13 @@ export interface WalletIdentity {
 /** A decoded credential entry returned by listCredentials(). */
 export interface WalletCredential {
   id: string
+  subjectId: string
   type: string
   issuerId: string
   status: string
   issuedAt: string
   validUntil: string
+  statusListIndex: number
   claims: Array<{ key: string; label: string; value: unknown; disclosable: boolean; sharedByDefault: boolean; sensitive: boolean }>
 }
 
@@ -41,6 +45,9 @@ export interface WalletProvider {
 
   /** Return the current identity, or null if no wallet exists. */
   getIdentity(): WalletIdentity | null
+
+  /** Return an encrypted backup payload without exposing a decrypted key. */
+  getEncryptedBackup(): { ownerId: string | null; vault: WalletVault } | null
 
   /**
    * List credentials currently stored in the wallet.
@@ -67,7 +74,7 @@ export interface WalletProvider {
   /**
    * EIP-712–style typed data signing.
    * kind='Mandate' → mandateSigningMessage(payload)
-   * kind='Acceptance' → offerAcceptanceMessage(payload)
+   * kind='Acceptance' → signs the serialized EIP-712 payload in mock mode.
    */
   signTypedData(kind: SignKind, payload: unknown): Promise<string>
 }

@@ -4,12 +4,7 @@ packages:
 
 pmOnFail: ignore
 
-minimumReleaseAgeExclude:
-  - '@next/*'
-  - next
-  - fast-uri
-  - vitest
-  - '@vitest/*'
+minimumReleaseAge: 20160
 
 onlyBuiltDependencies:
   - esbuild
@@ -17,3 +12,6 @@ onlyBuiltDependencies:
 
 allowBuilds:
   esbuild: true
+
+overrides:
+  magic-string: 0.30.21
