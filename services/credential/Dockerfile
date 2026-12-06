@@ -3,7 +3,7 @@ FROM node:20-alpine
 WORKDIR /app
 
 COPY services/credential/package*.json ./
-RUN npm install
+RUN npm install --ignore-scripts
 
 COPY services/credential/ ./
 RUN npm run build

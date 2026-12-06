@@ -11,6 +11,7 @@ onlyBuiltDependencies:
   - sharp
 
 allowBuilds:
+  cbor-extract: false
   esbuild: true
 
 overrides:

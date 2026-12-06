@@ -93,9 +93,9 @@ Run events are validated by `runEventSchema` in [`apps/web/lib/runs/types.ts`](.
 | Endpoint family | Owner | Notes |
 | --- | --- | --- |
 | `POST /issue/:type`, `POST /revoke`, `GET /status/:issuer/:listId`, `POST /verify` | Credential service | Issuer signs; verifier checks; return issuer metadata or disclosed claims only. |
-| `GET /profiles`, `GET /profiles/:id` | Core service | Synthetic persona directory; no credential storage. |
+| `GET /profiles`, `GET /profiles/:id` | Credential service (and Core directory mirror) | Synthetic borrower profiles for personas and the issuer subject picker; no credential storage. |
 | `GET /issuer/subjects` | Credential service | Issuer subject picker; synthetic subjects only. |
-| `GET /issuers`, issuer metadata/activity routes | Credential service | Issuer portal metadata must not contain credential claims. |
+| `GET /issuers`, `GET /issuers/:id/issued` | Credential service | `GET /issuers` joins `SanadTrustRegistry` status with issuer metadata; `GET /issuers/:id/issued` returns metadata-only issuance history (`credentialId`, `type`, `subjectAlias`, `statusIndex`, `status`, dates), never claims. |
 | `GET /lenders`, `GET /lenders/:id/*` | Core service | Lender gateway/policy data; secure administrative writes. |
 | `POST /mandates/proposal`, `POST /mandates`, `POST /mandates/:id/revoke`, `GET /mandates` | Core service | Proposal is untrusted; core validates signatures and deterministic limits. |
 | `POST /runs`, `GET /runs/:id`, `GET /runs/:id/offers`, `GET /runs/:id/events`, `POST /runs/:id/presentation`, `POST /runs/:id/accept` | Core service | Agent events and acceptance are backend-owned; only a fresh borrower signature accepts. |
