@@ -15,6 +15,7 @@
 /contracts/out/
 /contracts/cache/
 /contracts/lib/
+/contracts/broadcast/
 
 # production
 /build
