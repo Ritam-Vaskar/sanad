@@ -5,7 +5,7 @@ WORKDIR /app
 COPY services/core/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY services/core/main.py .
+COPY services/core/ .
 
 EXPOSE 8000
 
