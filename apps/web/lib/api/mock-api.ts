@@ -2,19 +2,38 @@ import type { AgentRun, ChainEvent, Credential, IssuedCredentialMetadata, Mandat
 import { useDemoStore } from '@/lib/store/demo-store'
 import { z } from 'zod'
 import { formatINR } from '@/lib/format'
-import { mandateSigningMessage, verifyWalletMessage } from '@/lib/crypto/wallet'
 import type { SignedAcceptance } from '@/lib/protocol/types'
-import { canonicalTypedData } from '@/lib/protocol/typed-data'
-import { asHexBytes32, mockBytes32, validateAcceptance } from '@/lib/protocol/acceptance'
+import { asHexBytes32, mockBytes32 } from '@/lib/protocol/acceptance'
 import { asHexAddress } from '@/lib/protocol/typed-data'
 import { protocolViolation } from '@/lib/protocol/rules'
-import { validateMandateInput } from '@/lib/protocol/mandate'
 import { signedAcceptanceSchema } from '@/lib/schemas'
+import {
+  appendAuditEntry,
+  authorize,
+  tamperAuditEntry,
+  validateAcceptance,
+  validateMandate,
+  verifyAuditChain as verifyAuditChainHash,
+  verifyCredentialSet,
+  toLenderVerificationChecks,
+} from '@/lib/policy'
+import { mockSignTypedData } from '@/lib/wallet/mockSign'
 
 const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 300 + Math.floor(Math.random() * 601)))
 const makeHash = () => `0x${Math.random().toString(16).slice(2, 18)}…${Math.random().toString(16).slice(2, 6)}`
 const proposalInput = z.string().trim().min(1).max(500)
 const usedAcceptanceNonces = new Set<string>()
+let auditWriteQueue = Promise.resolve()
+
+function appendMockAuditEntry(input: Parameters<typeof appendAuditEntry>[1]) {
+  const operation = auditWriteQueue.then(async () => {
+    const state = useDemoStore.getState()
+    const entry = await appendAuditEntry(state.auditLog, input)
+    useDemoStore.setState((current) => ({ auditLog: [...current.auditLog, entry] }))
+  })
+  auditWriteQueue = operation.then(() => undefined, () => undefined)
+  return operation
+}
 
 // Replaces POST /issue/:type.
 export async function issueCredential(type: Credential['type'], subjectId: string, selectedIssuerId?: string) {
@@ -76,16 +95,31 @@ export async function proposeMandate(text: string) {
 // Replaces POST /mandates.
 export async function createMandate(input: Omit<Mandate, 'id' | 'mandateHash' | 'txHash' | 'status'> & { signature: string }) {
   const state = useDemoStore.getState()
-  validateMandateInput(input, state.lenders)
+  const { signature, ...unsignedInput } = input
+  const validation = validateMandate(unsignedInput, { lenders: state.lenders })
+  if (!validation.ok) {
+    const firstViolation = validation.violations[0]
+    throw protocolViolation(firstViolation?.rule ?? 'action_not_allowed')
+  }
   if (!input.allowedLenders.length || input.allowedLenders.length > 2) throw protocolViolation('lender_not_registered')
   if (!state.walletUnlocked || !state.walletVault || state.walletOwnerId !== input.borrowerId) throw protocolViolation('mandate_signature_invalid')
-  const { signature, ...unsignedInput } = input
-  const signatureValid = await verifyWalletMessage(mandateSigningMessage(unsignedInput), signature, state.walletVault.publicKey)
+  const safeInput = { ...unsignedInput, ...validation.mandate }
+  const borrower = state.borrowers.find((item) => item.id === input.borrowerId)
+  if (!borrower) throw protocolViolation('mandate_signature_invalid')
+  const expectedSignature = await mockSignTypedData({ kind: 'Mandate', payload: unsignedInput }, borrower.ethAddress)
+  const signatureValid = expectedSignature.signature === signature
   if (!signatureValid) throw protocolViolation('mandate_signature_invalid')
   await delay()
-  const mandate: Mandate = { ...unsignedInput, id: `mandate-${Date.now()}`, status: 'active', mandateHash: makeHash(), txHash: makeHash() }
+  const mandate: Mandate = { ...safeInput, id: `mandate-${Date.now()}`, status: 'active', mandateHash: makeHash(), txHash: makeHash() }
   state.addMandate(mandate)
   state.addActivity({ id: `permission-event-${Date.now()}`, type: 'permission_created', mandateId: mandate.id, timestamp: new Date().toISOString(), description: 'Borrower signed a limited permission' })
+  await appendMockAuditEntry({
+    actor: `borrower:${input.borrowerId}`,
+    action: 'mandate.create',
+    decision: 'allow',
+    rule: 'mandate_signature_valid',
+    timestamp: new Date().toISOString(),
+  })
   const block = state.admin.chainStatus.blockHeight + 1
   const timestamp = new Date().toISOString()
   state.addChainEvent({ id: `chain-mandate-${Date.now()}`, type: 'MandateCreated', txHash: mandate.txHash, block, timestamp, decoded: { mandateId: mandate.mandateHash, mandateHash: mandate.mandateHash } })
@@ -103,6 +137,13 @@ export async function revokeMandate(id: string) {
   for (const run of activeRuns) {
     state.appendRunEvent(run.id, { offsetSeconds: 0, type: 'blocked', title: 'Blocked: permission revoked', detail: 'The agent stopped. Starting again needs a new permission.', decision: 'deny', pepRule: 'mandate_revoked' })
     state.setRunStatus(run.id, 'stopped')
+    await appendMockAuditEntry({
+      actor: `agent:${run.id}`,
+      action: 'run.blocked',
+      decision: 'deny',
+      rule: 'mandate_revoked',
+      timestamp: new Date().toISOString(),
+    })
   }
   const timestamp = new Date().toISOString()
   const block = useDemoStore.getState().admin.chainStatus.blockHeight + 1
@@ -124,9 +165,6 @@ export async function startRun(mandateId: string) {
   if (!mandate) throw protocolViolation('mandate_missing')
   if (mandate.status !== 'active') throw protocolViolation('mandate_revoked')
   if (Date.parse(mandate.expiresAt) <= Date.now()) throw protocolViolation('mandate_expired')
-  if (mandate.allowedLenders.some((lenderId) => !state.lenders.some((lender) => lender.id === lenderId && lender.status === 'active'))) {
-    throw protocolViolation('lender_inactive')
-  }
   if (!templateRun) throw new Error('A loan search is not available for this borrower.')
   const startedAt = Date.now()
   const startedId = `run-${state.personaId}-${startedAt}`
@@ -136,20 +174,46 @@ export async function startRun(mandateId: string) {
   const borrower = state.borrowers.find((item) => item.id === state.personaId)
   const hasIncomeCredential = selectedCredentials.some((credential) => credential.type === 'GigIncomeCredential' && credential.status === 'active' && Date.parse(credential.validUntil) > Date.now())
   const hasRiskFlag = Boolean(borrower?.riskFlag)
-  const trustedIssuers = new Set(state.issuers.filter((issuer) => issuer.registryStatus === 'active').map((issuer) => issuer.id))
-  const hasExpiredCredential = selectedCredentials.some((credential) => credential.status === 'expired' || Date.parse(credential.validUntil) <= Date.now())
-  const hasRevokedCredential = selectedCredentials.some((credential) => credential.status === 'revoked')
-  const issuerTrustPasses = selectedCredentials.length > 0 && selectedCredentials.every((credential) => trustedIssuers.has(credential.issuerId))
-  const checks = [
-    { name: 'Issuer signature valid', passed: selectedCredentials.length > 0, reason: selectedCredentials.length > 0 ? 'Credential signatures verified against issuer keys.' : 'No signed credential is available.' },
-    { name: 'Issuer trusted in registry', passed: issuerTrustPasses, reason: issuerTrustPasses ? 'Every proof issuer is active in SanadTrustRegistry.' : 'At least one proof issuer is not trusted in the registry.' },
-    { name: 'Credential not expired', passed: !hasExpiredCredential, reason: hasExpiredCredential ? 'An included credential has expired.' : 'All included credentials are within their validity period.' },
-    { name: 'Not revoked', passed: !hasRevokedCredential, reason: hasRevokedCredential ? 'A proof is present on its issuer status list.' : 'No included proof is marked revoked.' },
-    { name: 'Holder key binding', passed: Boolean(borrower?.did), reason: 'Holder DID is bound to the presentation.' },
-    { name: 'Nonce unused and audience matches', passed: true, reason: 'The request nonce is fresh and addressed to this lender.' },
-  ]
-  const firstFailedCheck = checks.find((check) => !check.passed)
-  const inactiveLenderId = mandate.allowedLenders.find((lenderId) => state.lenders.find((item) => item.id === lenderId)?.status !== 'active')
+  let presentationNonces = new Set<string>()
+  const lenderChecks = new Map<string, { name: string; passed: boolean; reason: string }[]>()
+  let firstFailedCheck: { name: string; passed: boolean; reason: string } | undefined
+  for (const lenderId of mandate.allowedLenders) {
+    const lender = state.lenders.find((item) => item.id === lenderId)
+    const pepDecision = authorize({
+      mandate: {
+        exists: true,
+        signatureValid: true,
+        status: mandate.status,
+        expiresAt: mandate.expiresAt,
+        maxAmount: mandate.maxAmount,
+        maxEmi: mandate.maxEmi,
+        allowedLenders: mandate.allowedLenders,
+        disclosures: mandate.disclosures,
+      },
+      action: 'request_offer',
+      lenders: state.lenders,
+      now: startedAt,
+      amount: mandate.maxAmount,
+      emi: mandate.maxEmi,
+      lenderId,
+    })
+    const verification = verifyCredentialSet(
+      selectedCredentials,
+      state.personaId,
+      lender?.did ?? '',
+      `${startedId}:${lenderId}`,
+      new Date(startedAt + 2 * 60 * 1000).toISOString(),
+      { issuers: state.issuers },
+      state.statusLists,
+      presentationNonces,
+      startedAt,
+    )
+    presentationNonces = new Set(verification.nonceStore)
+    const checks: { name: string; passed: boolean; reason: string }[] = toLenderVerificationChecks(verification.checks)
+    if (!pepDecision.allow) checks.push({ name: 'pep', passed: false, reason: pepDecision.reason })
+    lenderChecks.set(lenderId, checks)
+    firstFailedCheck ??= checks.find((check) => !check.passed)
+  }
   const personaRejection = !hasIncomeCredential && templateRun.rejection?.reason.toLowerCase().includes('income')
     ? templateRun.rejection
     : hasRiskFlag && templateRun.rejection?.reason.toLowerCase().includes('risk')
@@ -161,13 +225,20 @@ export async function startRun(mandateId: string) {
           : undefined
   const rejection = firstFailedCheck
     ? { reason: firstFailedCheck.reason, lenderId: mandate.allowedLenders[0] ?? 'lender-a' }
-    : personaRejection ?? (inactiveLenderId ? { reason: 'This lender is no longer active in the trust registry.', lenderId: inactiveLenderId } : state.personaId !== 'rahul-das' ? { reason: 'No eligible offers are available for this synthetic persona.', lenderId: mandate.allowedLenders[0] ?? 'lender-a' } : undefined)
-  const newOffers = rejection ? [] : offerTemplates.map((offer): Offer => ({ ...offer, id: `${offer.id}-${startedId}`, runId: startedId, outcome: 'sent' }))
+    : personaRejection ?? (state.personaId !== 'rahul-das' ? { reason: 'No eligible offers are available for this synthetic persona.', lenderId: mandate.allowedLenders[0] ?? 'lender-a' } : undefined)
+  const newOffers = rejection ? [] : offerTemplates.map((offer): Offer => ({
+    ...offer,
+    id: `${offer.id}-${startedId}`,
+    runId: startedId,
+    expiresAt: new Date(startedAt + 10 * 60 * 1000).toISOString(),
+    outcome: 'sent',
+  }))
   const started: AgentRun = { ...runTemplate, id: startedId, mandateId, status: 'running', steps: structuredClone(templateRun.steps), rejection }
   const requestTime = new Date().toISOString()
   const newRequests = (mandate.allowedLenders.length ? mandate.allowedLenders : ['lender-a', 'lender-b']).map((lenderId) => {
     const lender = state.lenders.find((item) => item.id === lenderId)
     const offer = newOffers.find((item) => item.lenderId === lenderId)
+    const checks = lenderChecks.get(lenderId) ?? []
     const rejected = Boolean(rejection) || checks.some((check) => !check.passed) || lender?.status !== 'active'
     const requestId = `req-${started.id}-${lenderId}`
     return {
@@ -177,7 +248,7 @@ export async function startRun(mandateId: string) {
       subjectId: state.personaId,
       receivedAt: requestTime,
       status: rejected ? 'rejected' : offer ? 'offered' : 'verified',
-      checks: lender?.status === 'active' ? checks : [{ name: 'Lender registry status', passed: false, reason: 'This lender is no longer active in the trust registry.' }, ...checks],
+      checks,
       disclosedClaims: !rejected && selectedCredentials.length ? ['KYC verified', `Income ≥ ₹${lender?.policy.minIncome.toLocaleString('en-IN') ?? '20,000'}`, 'Stable cashflow'] : [],
       withheldClaims: ['Employer name', 'Exact income', 'Raw statements'],
       underwriting: { foir: 31, riskScore: state.borrowers.find((item) => item.id === state.personaId)?.riskFlag ? 58 : 22, riskSegment: state.borrowers.find((item) => item.id === state.personaId)?.riskFlag ? 'MEDIUM' : 'LOW', riskBreakdown: [{ label: 'Income consistency', score: 8 }, { label: 'Active months', score: 7 }, { label: 'FOIR', score: 4 }, { label: 'Risk flags', score: 3 }], policyChecks: [{ rule: 'Minimum income', threshold: `₹${lender?.policy.minIncome.toLocaleString('en-IN') ?? '20,000'}`, value: (state.borrowers.find((item) => item.id === state.personaId)?.monthlyIncome ?? 0) >= (lender?.policy.minIncome ?? 20000) ? 'Met' : 'Below threshold', passed: (state.borrowers.find((item) => item.id === state.personaId)?.monthlyIncome ?? 0) >= (lender?.policy.minIncome ?? 20000) }, { rule: 'FOIR ceiling', threshold: `${lender?.policy.foirLimit ?? 50}%`, value: '31%', passed: (lender?.policy.foirLimit ?? 50) >= 31 }] },
@@ -207,6 +278,15 @@ export async function recordRunEvent(runId: string, event: import('@/types').Run
   const run = state.runs.find((item) => item.id === runId)
   if (!run) throw new Error(`Run ${runId} was not found.`)
   state.appendRunEvent(runId, event)
+  if (event.pepRule) {
+    await appendMockAuditEntry({
+      actor: `agent:${runId}`,
+      action: `run.${event.type}`,
+      decision: event.decision ?? 'allow',
+      rule: event.pepRule,
+      timestamp: new Date().toISOString(),
+    })
+  }
   if (event.type === 'proof' && event.lenderId) {
     const mandate = state.mandates.find((item) => item.id === run.mandateId)
     if (!mandate) throw new Error(`Mandate for run ${runId} was not found.`)
@@ -255,6 +335,7 @@ export async function acceptOffer(runId: string, offerId: string, signedAcceptan
     mandateStatus: mandate.status,
     mandateExpiresAt: mandate.expiresAt,
     offerHash: mockBytes32(offer.offerHash),
+    offerExpiresAt: offer.expiresAt ?? new Date(Date.now() - 1).toISOString(),
     offerRunId: offer.runId,
     runId,
     runStatus: run.status,
@@ -262,7 +343,8 @@ export async function acceptOffer(runId: string, offerId: string, signedAcceptan
     nowSeconds: Math.floor(Date.now() / 1000),
     usedNonces: usedAcceptanceNonces,
   })
-  if (!await verifyWalletMessage(canonicalTypedData(signedAcceptance.typedData), signedAcceptance.signature, state.walletVault.publicKey)) {
+  const expectedSignature = await mockSignTypedData({ kind: 'Acceptance', payload: signedAcceptance.typedData }, signedAcceptance.signer)
+  if (expectedSignature.signature !== signedAcceptance.signature) {
     throw protocolViolation('signature_invalid')
   }
   usedAcceptanceNonces.add(nonce)
@@ -271,6 +353,13 @@ export async function acceptOffer(runId: string, offerId: string, signedAcceptan
   const block = useDemoStore.getState().admin.chainStatus.blockHeight + 1
   const txHash = makeHash()
   state.addActivity({ id: `offer-accepted-${Date.now()}`, type: 'offer_accepted', mandateId: run.mandateId, lenderId: offer.lenderId, requestId: `req-${runId}-${offer.lenderId}`, timestamp, description: 'Borrower accepted the final offer terms', txHash, block })
+  await appendMockAuditEntry({
+    actor: `borrower:${run.borrowerId}`,
+    action: 'offer.accept',
+    decision: 'allow',
+    rule: 'human_signature_required',
+    timestamp,
+  })
   state.addChainEvent({ id: `chain-offer-accepted-${Date.now()}`, type: 'OfferAccepted', txHash, block, timestamp, decoded: { offerId, lenderId: offer.lenderId, runId } })
   useDemoStore.setState((current) => ({ admin: { ...current.admin, chainStatus: { ...current.admin.chainStatus, blockHeight: block, dailyTransactionsUsed: current.admin.chainStatus.dailyTransactionsUsed + 1 } } }))
   return { runId, offerId, accepted: true as const, txHash }
@@ -294,9 +383,11 @@ export async function getLenderRequests(lenderId: string) {
 export async function verifyAuditChain() {
   await delay()
   const state = useDemoStore.getState()
-  const entries = state.auditLog.map((entry) => entry.index === state.admin.auditTamperEntry && state.admin.simulateTampering ? { ...entry, prevHash: '0xtampered' } : entry)
-  const brokenIndex = entries.findIndex((entry, index) => index > 0 && entry.prevHash !== entries[index - 1]?.hash)
-  return { valid: brokenIndex === -1, brokenIndex: brokenIndex === -1 ? -1 : entries[brokenIndex].index, entries: entries.length }
+  const entries = state.admin.simulateTampering
+    ? tamperAuditEntry(state.auditLog, state.admin.auditTamperEntry)
+    : state.auditLog
+  const result = await verifyAuditChainHash(entries)
+  return { ...result, entries: entries.length }
 }
 
 // Replaces chain RPC or indexer.
@@ -505,7 +596,9 @@ export async function getAttackScenarios() { await delay(); return useDemoStore.
 export async function getAuditLog() {
   await delay()
   const state = useDemoStore.getState()
-  return state.auditLog.map((entry) => entry.index === state.admin.auditTamperEntry && state.admin.simulateTampering ? { ...entry, prevHash: '0xtampered' } : entry)
+  return state.admin.simulateTampering
+    ? tamperAuditEntry(state.auditLog, state.admin.auditTamperEntry)
+    : state.auditLog
 }
 
 export type { AgentRun, Offer }

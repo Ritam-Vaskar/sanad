@@ -257,6 +257,7 @@ export const offerResponseSchema = z.object({
   totalCost: z.number().nonnegative(),
   fitsEmiLimit: z.boolean(), offerHash: text,
   assistantExplanation: text,
+  expiresAt: timestamp.optional(),
   outcome: z.enum(['sent', 'viewed', 'accepted', 'expired', 'declined']).optional(),
 })
 
@@ -337,7 +338,7 @@ export const auditVerifyResponseSchema = z.object({
 
 export const attackScenarioResponseSchema = z.object({
   id: text, title: text, description: text,
-  whyItMatters: text, stage: text, rule: text,
+  whyItMatters: text, recipe: z.enum(['tampered_signature', 'untrusted_issuer', 'expired_credential', 'replay_nonce', 'over_cap', 'protected_disclosure', 'unsigned_acceptance', 'revoke_mid_run', 'wrong_audience', 'expired_request']), expectedRule: text,
 })
 
 export const attackScenarioListResponseSchema = z.array(attackScenarioResponseSchema)

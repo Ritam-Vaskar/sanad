@@ -4,8 +4,9 @@
  */
 
 import type { WalletProvider, WalletIdentity, WalletCredential, SignKind } from './types'
-import { createWalletVault, unlockWalletVault, lockWalletSession, signWalletMessage, mandateSigningMessage } from '@/lib/crypto/wallet'
+import { createWalletVault, unlockWalletVault, lockWalletSession } from '@/lib/crypto/wallet'
 import { useDemoStore } from '@/lib/store/demo-store'
+import { mockSignTypedData } from './mockSign'
 
 export class MockWalletProvider implements WalletProvider {
   async createWallet(passphrase: string): Promise<void> {
@@ -88,11 +89,9 @@ export class MockWalletProvider implements WalletProvider {
   }
 
   async signTypedData(kind: SignKind, payload: unknown): Promise<string> {
-    const message =
-      kind === 'Mandate'
-        ? mandateSigningMessage(payload as Parameters<typeof mandateSigningMessage>[0])
-        : JSON.stringify(payload)
-    return signWalletMessage(message)
+    const identity = this.getIdentity()
+    if (!identity) throw new Error('Unlock your wallet before signing.')
+    return (await mockSignTypedData({ kind, payload }, identity.address)).signature
   }
 }
 

@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowDownToLine, Ban, FlaskConical, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { getAttackScenarios } from '@/lib/api'
-import { evaluateAttackScenario } from '@/lib/verification'
+import { evaluateAttackScenario } from '@/lib/policy'
 import { downloadJsonFile } from '@/lib/download'
 import { useDemoStore } from '@/lib/store/demo-store'
 import type { AttackScenario } from '@/types'
@@ -15,7 +15,7 @@ import { EmptyState, PipelineViz, StatCard, StatusBadge } from '@/components/sha
 import { DataTable } from '@/components/shared/overlays'
 import { PortalHeading, PortalQueryState, SectionHeading } from './portal-shared'
 
-const stages = ['Request received', 'Signature', 'Issuer trust', 'Expiry', 'Revocation status', 'Key binding', 'Nonce', 'Mandate and policy rules', 'Run execution', 'Offer acceptance', 'Result']
+const stages = ['Request received', 'Signature', 'Issuer trust', 'Expiry', 'Revocation status', 'Key binding', 'Nonce', 'Request expiry', 'Mandate and policy rules', 'Run execution', 'Offer acceptance', 'Result']
 
 type ScenarioResult = { id: string; scenarioId: string; title: string; stage: string; rule: string; timestamp: string; result: 'Blocked' }
 type PipelineProgress = { scenarioId: string; activeIndex: number; failedIndex: number; complete: boolean }
@@ -52,7 +52,7 @@ export function AttackLabPortal() {
       id: `${scenario.id}-${resultTime.getTime()}`,
       scenarioId: scenario.id,
       title: scenario.title,
-      stage: stages[failedIndex],
+      stage: evaluation.stage,
       rule: evaluation.rule,
       timestamp: resultTime.toISOString(),
       result: 'Blocked',
@@ -115,7 +115,7 @@ export function AttackLabPortal() {
               const isActive = progress?.scenarioId === scenario.id && !progress.complete
               return <Card key={scenario.id} className="border-border/80 bg-background/45">
                 <CardHeader className="pb-2"><div className="flex items-start justify-between gap-3"><CardTitle className="text-sm leading-5">{scenario.title}</CardTitle>{hasBlocked && <StatusBadge status="failed" label="Blocked" />}</div><CardDescription className="text-xs leading-5">{scenario.description}</CardDescription></CardHeader>
-                <CardContent className="grid gap-3"><div className="rounded-lg border border-chain/15 bg-chain/[0.04] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-chain">Why it matters</p><p className="mt-1 text-[11px] leading-5 text-muted-foreground">{scenario.whyItMatters}</p></div><div className="flex items-center justify-between gap-3"><code className="truncate font-mono text-[10px] text-muted-foreground">{scenario.rule}</code><Button size="sm" variant="outline" disabled={isRunning} aria-label={`Run ${scenario.title}`} onClick={() => void runOne(scenario)}>{isActive ? 'Checking…' : 'Run'}</Button></div></CardContent>
+                <CardContent className="grid gap-3"><div className="rounded-lg border border-chain/15 bg-chain/[0.04] p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-chain">Why it matters</p><p className="mt-1 text-[11px] leading-5 text-muted-foreground">{scenario.whyItMatters}</p></div><div className="flex items-center justify-between gap-3"><code className="truncate font-mono text-[10px] text-muted-foreground">{scenario.expectedRule}</code><Button size="sm" variant="outline" disabled={isRunning} aria-label={`Run ${scenario.title}`} onClick={() => void runOne(scenario)}>{isActive ? 'Checking…' : 'Run'}</Button></div></CardContent>
               </Card>
             })}
           </CardContent>
@@ -125,7 +125,7 @@ export function AttackLabPortal() {
           <CardContent className="grid gap-4">
             {progress ? <>
               <div><p className="text-xs font-semibold">{scenarios.find((scenario) => scenario.id === progress.scenarioId)?.title}</p><p className="mt-1 text-[10px] text-muted-foreground">{progress.complete ? 'Simulation complete' : 'Evaluating request…'}</p></div>
-              <PipelineViz stages={stages} activeIndex={progress.activeIndex} failedIndex={progress.failedIndex} failureRule={scenarios.find((scenario) => scenario.id === progress.scenarioId)?.rule} failureReason={scenarios.find((scenario) => scenario.id === progress.scenarioId) ? evaluateAttackScenario(scenarios.find((scenario) => scenario.id === progress.scenarioId)!).failureReason : undefined} />
+              <PipelineViz stages={stages} activeIndex={progress.activeIndex} failedIndex={progress.failedIndex} failureRule={scenarios.find((scenario) => scenario.id === progress.scenarioId)?.expectedRule} failureReason={scenarios.find((scenario) => scenario.id === progress.scenarioId) ? evaluateAttackScenario(scenarios.find((scenario) => scenario.id === progress.scenarioId)!).failureReason : undefined} />
               {progress.complete && <div role="status" className="flex items-center justify-between rounded-xl border border-danger/25 bg-danger/[0.06] px-3 py-2"><span className="text-xs font-semibold text-danger">Final result</span><StatusBadge status="failed" label="Blocked" /></div>}
             </> : <EmptyState title="Pipeline is ready" description="Run any scenario to watch its checks pass in order and stop at the first violated rule." />}
           </CardContent>

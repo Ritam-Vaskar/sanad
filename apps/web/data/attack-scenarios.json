@@ -1,10 +1,82 @@
 [
-  { "id": "tamper-income", "title": "Tamper with an income claim", "description": "Change a signed income threshold from false to true.", "whyItMatters": "Claims must remain bound to the issuer signature.", "stage": "proof_verification", "rule": "signature_invalid" },
-  { "id": "untrusted-issuer", "title": "Use an untrusted issuer", "description": "Present a credential from an issuer that is not in the trusted registry.", "whyItMatters": "A valid signature is not enough if the issuer is not trusted.", "stage": "issuer_check", "rule": "issuer_not_in_registry" },
-  { "id": "expired-kyc", "title": "Present expired KYC", "description": "Use a KYC credential that is past its validity window.", "whyItMatters": "Lenders must reject stale identity proofs.", "stage": "credential_status", "rule": "credential_expired" },
-  { "id": "replay-presentation", "title": "Replay an old presentation", "description": "Submit the same lender request nonce a second time.", "whyItMatters": "Fresh nonces prevent captured proofs being reused.", "stage": "request_validation", "rule": "nonce_already_used" },
-  { "id": "over-cap", "title": "Request over the ₹1,00,000 cap", "description": "Ask the agent to exceed the amount signed into the mandate.", "whyItMatters": "The permission engine enforces the borrower's hard ceiling.", "stage": "mandate_check", "rule": "mandate_cap_exceeded" },
-  { "id": "disclose-employer", "title": "Disclose employer name", "description": "Try to reveal an employer claim excluded from the mandate.", "whyItMatters": "Selective disclosure must never exceed borrower consent.", "stage": "disclosure_check", "rule": "disclosure_not_permitted" },
-  { "id": "unsigned-accept", "title": "Accept without borrower signature", "description": "Have the agent accept an offer without a human signature.", "whyItMatters": "Only the borrower can make the final credit decision.", "stage": "offer_acceptance", "rule": "human_signature_required" },
-  { "id": "revoke-mid-run", "title": "Revoke mandate mid-run", "description": "Revoke permission while an agent run is in progress.", "whyItMatters": "Revocation must halt every subsequent disclosure.", "stage": "run_execution", "rule": "mandate_revoked" }
+  {
+    "id": "tamper-income",
+    "title": "Tamper with an income claim",
+    "description": "Change a signed income threshold from false to true.",
+    "whyItMatters": "Claims must remain bound to the issuer signature.",
+    "recipe": "tampered_signature",
+    "expectedRule": "signature_invalid"
+  },
+  {
+    "id": "untrusted-issuer",
+    "title": "Use an untrusted issuer",
+    "description": "Present a credential from an issuer that is not in the trusted registry.",
+    "whyItMatters": "A valid signature is not enough if the issuer is not trusted.",
+    "recipe": "untrusted_issuer",
+    "expectedRule": "issuer_not_in_registry"
+  },
+  {
+    "id": "expired-kyc",
+    "title": "Present expired KYC",
+    "description": "Use a KYC credential that is past its validity window.",
+    "whyItMatters": "Lenders must reject stale identity proofs.",
+    "recipe": "expired_credential",
+    "expectedRule": "credential_expired"
+  },
+  {
+    "id": "replay-presentation",
+    "title": "Replay an old presentation",
+    "description": "Submit the same lender request nonce a second time.",
+    "whyItMatters": "Fresh nonces prevent captured proofs being reused.",
+    "recipe": "replay_nonce",
+    "expectedRule": "nonce_already_used"
+  },
+  {
+    "id": "over-cap",
+    "title": "Request over the ₹1,00,000 cap",
+    "description": "Ask the agent to exceed the amount signed into the mandate.",
+    "whyItMatters": "The permission engine enforces the borrower's hard ceiling.",
+    "recipe": "over_cap",
+    "expectedRule": "mandate_cap_exceeded"
+  },
+  {
+    "id": "disclose-employer",
+    "title": "Disclose employer name",
+    "description": "Try to reveal an employer claim excluded from the mandate.",
+    "whyItMatters": "Selective disclosure must never exceed borrower consent.",
+    "recipe": "protected_disclosure",
+    "expectedRule": "disclosure_not_permitted"
+  },
+  {
+    "id": "unsigned-accept",
+    "title": "Accept without borrower signature",
+    "description": "Have the agent accept an offer without a human signature.",
+    "whyItMatters": "Only the borrower can make the final credit decision.",
+    "recipe": "unsigned_acceptance",
+    "expectedRule": "human_signature_required"
+  },
+  {
+    "id": "revoke-mid-run",
+    "title": "Revoke mandate mid-run",
+    "description": "Revoke permission while an agent run is in progress.",
+    "whyItMatters": "Revocation must halt every subsequent disclosure.",
+    "recipe": "revoke_mid_run",
+    "expectedRule": "mandate_revoked"
+  },
+  {
+    "id": "wrong-audience",
+    "title": "Present proof to the wrong lender",
+    "description": "Replay a proof that was bound to a different audience.",
+    "whyItMatters": "Presentations must be tied to the lender that requested them.",
+    "recipe": "wrong_audience",
+    "expectedRule": "audience_mismatch"
+  },
+  {
+    "id": "expired-request",
+    "title": "Use an expired presentation request",
+    "description": "Submit a proof after the lender request has expired.",
+    "whyItMatters": "Short-lived requests reduce the window for captured proofs.",
+    "recipe": "expired_request",
+    "expectedRule": "request_expired"
+  }
 ]

@@ -82,6 +82,10 @@ export function RunScreen({ runId, lenders, mandates, language }: { runId: strin
       if (seenEvents.current.has(eventKey)) return
       seenEvents.current.add(eventKey)
       setRunEvents((current) => [...current, runStep])
+      if (runStep.type === 'blocked') {
+        setRunStatusLocal('stopped')
+        void setRunStatusApi(runId, 'stopped').catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not stop the run.'))
+      }
       if (!isApiGroupLive('runs')) void recordRunEvent(runId, runStep).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not save the run event.'))
     }, () => {
       const completedStatus = run.rejection ? 'rejected' : 'ready_for_decision'

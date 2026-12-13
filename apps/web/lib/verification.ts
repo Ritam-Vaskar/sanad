@@ -1,37 +1,29 @@
-import type { AttackScenario, Borrower, Credential, Issuer, LenderRequest } from '@/types'
+import type { Borrower, Credential, Issuer, LenderRequest } from '@/types'
 
 export type VerificationCheck = { label: string; passed: boolean; detail: string }
 
-const attackStageIndices: Record<string, number> = {
-  proof_verification: 1,
-  issuer_check: 2,
-  credential_status: 3,
-  request_validation: 6,
-  mandate_check: 7,
-  disclosure_check: 7,
-  run_execution: 8,
-  offer_acceptance: 9,
-}
-
-const attackFailureReasons: Record<string, string> = {
-  signature_invalid: 'The changed claim no longer matches the issuer signature.',
-  issuer_not_in_registry: 'This issuer is not active in the trusted registry.',
-  credential_expired: 'The credential validity window has ended.',
-  nonce_already_used: 'The request nonce was already consumed.',
-  mandate_cap_exceeded: 'The requested amount exceeds the signed mandate cap.',
-  disclosure_not_permitted: 'Employer data is outside the borrower-approved disclosure set.',
-  human_signature_required: 'Offer acceptance requires an explicit borrower signature.',
-  mandate_revoked: 'Revocation invalidates the in-flight mandate before the next disclosure.',
-}
-
-export function evaluateAttackScenario(scenario: AttackScenario) {
-  const failedIndex = attackStageIndices[scenario.stage]
-  const failureReason = attackFailureReasons[scenario.rule]
-  if (failedIndex === undefined || !failureReason) throw new Error(`Attack scenario ${scenario.id} has no verifier rule mapping.`)
-  return { failedIndex, stage: scenario.stage, rule: scenario.rule, failureReason, result: 'Blocked' as const }
-}
-
 export function buildVerificationChecklist(request: LenderRequest, borrower: Borrower | undefined, credentials: Credential[], issuers: Issuer[]): VerificationCheck[] {
+  const verifierChecks = new Map(request.checks.map((check) => [check.name, check]))
+  const verifierNames = ['signature', 'issuer_trusted', 'not_expired', 'not_revoked', 'key_binding', 'nonce_unused', 'audience_matches', 'request_not_expired']
+  if (verifierNames.every((name) => verifierChecks.has(name))) {
+    const resolve = (name: string) => verifierChecks.get(name)!
+    const combinedNonce = [resolve('nonce_unused'), resolve('audience_matches'), resolve('request_not_expired')]
+    const checks: VerificationCheck[] = [
+      { label: 'Issuer signature valid', passed: resolve('signature').passed, detail: resolve('signature').reason },
+      { label: 'Issuer trusted in registry', passed: resolve('issuer_trusted').passed, detail: resolve('issuer_trusted').reason },
+      { label: 'Credential not expired', passed: resolve('not_expired').passed, detail: resolve('not_expired').reason },
+      { label: 'Not revoked', passed: resolve('not_revoked').passed, detail: resolve('not_revoked').reason },
+      { label: 'Holder key binding', passed: resolve('key_binding').passed, detail: resolve('key_binding').reason },
+      {
+        label: 'Nonce unused and audience matches',
+        passed: combinedNonce.every((check) => check.passed),
+        detail: combinedNonce.find((check) => !check.passed)?.reason ?? 'Nonce, audience and request expiry are valid.',
+      },
+    ]
+    const pepCheck = verifierChecks.get('pep')
+    if (pepCheck) checks.push({ label: 'Mandate and lender policy', passed: pepCheck.passed, detail: pepCheck.reason })
+    return checks
+  }
   const usedCredentials = request.credentialIds?.length
     ? credentials.filter((credential) => request.credentialIds?.includes(credential.id))
     : credentials.filter((credential) => credential.subjectId === (request.subjectId ?? borrower?.id))
